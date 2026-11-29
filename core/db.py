@@ -3444,7 +3444,8 @@ def coach_links_for_athlete(athlete_profile_id: int) -> list[dict]:
 
 
 def coach_can_view(coach_profile_id: int, athlete_profile_id: int) -> bool:
-    """A direct link the athlete accepted, or a gym where they are an athlete and the coach coaches."""
+    """A direct link the athlete accepted. Gym memberships give no access since
+    the Gym invite feature was removed (owner, 2026-11-30)."""
     if int(coach_profile_id) == int(athlete_profile_id):
         return False
     init_db()
@@ -3452,12 +3453,6 @@ def coach_can_view(coach_profile_id: int, athlete_profile_id: int) -> bool:
         row = con.execute(
             "SELECT 1 FROM coach_links WHERE coach_profile_id=? AND athlete_profile_id=? AND status='active'",
             (int(coach_profile_id), int(athlete_profile_id))).fetchone()
-        if row is None:
-            row = con.execute(
-                """SELECT 1 FROM org_members c JOIN org_members a ON a.org_id = c.org_id
-                   WHERE c.profile_id=? AND c.status='active' AND c.role IN ('owner','coach')
-                     AND a.profile_id=? AND a.status='active' AND a.role='athlete'""",
-                (int(coach_profile_id), int(athlete_profile_id))).fetchone()
     return row is not None
 
 
