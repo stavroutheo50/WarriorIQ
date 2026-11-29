@@ -4,6 +4,7 @@
 {% block scripts %}<script nonce="{{ request.state.csp_nonce }}" src="/static/home.js?v={{asset_version}}" defer></script>{% endblock %}
 {% block description %}Upload a kickboxing, boxing, Muay Thai, taekwondo or MMA fight. WarriorIQ measures how both fighters moved{% if features.scoring.on %}, estimates the round-by-round score under your sport's rules,{% endif %} and builds a four-week training plan from your own numbers.{% endblock %}
 {% block content %}
+{% from "_picture.html" import tracked with context %}
 {#- The home page, "Corner Light" (owner, 2026-11-25: G from the design canvas,
     with no background glow, both fighters clearly in view with WarriorIQ's
     skeletons, and the animations and glass left to judgement). The idea is
@@ -53,7 +54,7 @@
       <figure class="cg-phone" aria-label="Example of a WarriorIQ report on a phone">
         <div class="cg-phone-screen">
           <div class="cg-phone-bar"><span>Report</span><span class="cg-phone-pill">Kickboxing · K-1</span></div>
-          <div class="cg-phone-video"><img src="/static/home/hero-corners.jpg?v={{asset_version}}" width="1280" height="720" alt="An example fight: two kickboxers sparring in a ring, each with the skeleton WarriorIQ tracks drawn on, the fighter on the left in blue and the one on the right in red" fetchpriority="high" decoding="async"><span class="cg-phone-play" aria-hidden="true"></span><span class="cg-phone-live" aria-hidden="true">Skeleton replay</span></div>
+          <div class="cg-phone-video">{{ tracked("hero-corners", "An example fight: two kickboxers sparring in a ring, each with the skeleton WarriorIQ tracks drawn on, the fighter on the left in blue and the one on the right in red", "(max-width: 900px) 88vw, 320px", priority=true) }}<span class="cg-phone-play" aria-hidden="true"></span><span class="cg-phone-live" aria-hidden="true">Skeleton replay</span></div>
           <div class="cg-phone-progress" aria-hidden="true"><i><s></s></i><i><s></s></i><i><s></s></i></div>
           <div class="cg-phone-slides">
             <div class="cg-phone-card cg-slide">
@@ -96,10 +97,10 @@
       <p class="cg-lead">Real WarriorIQ tracking on real sparring. Pick your sport; the report follows its rules.</p>
     </div>
     <div class="cg-bento">
-      <a class="cg-tile cg-tile-xl hx-reveal" href="/analyze/kickboxing"><img src="/static/home/track-kickboxing.jpg?v={{asset_version}}" width="1280" height="720" alt="Two kickboxers in a ring, one throwing a jab, each with WarriorIQ's tracked skeleton" loading="lazy" decoding="async"><span class="cg-tile-go" aria-hidden="true">&#8599;</span><div><h3>Kickboxing</h3><span>K-1, Low Kick, Kick Light, Point Fighting</span></div></a>
-      <a class="cg-tile hx-reveal" style="--i:1" href="/analyze/muay_thai"><img src="/static/home/track-muaythai.jpg?v={{asset_version}}" width="1280" height="720" alt="Two Muay Thai fighters sparring, each with WarriorIQ's tracked skeleton" loading="lazy" decoding="async"><span class="cg-tile-go" aria-hidden="true">&#8599;</span><div><h3>Muay Thai</h3><span>Punches, kicks, knees and elbows</span></div></a>
-      <a class="cg-tile hx-reveal" style="--i:2" href="/analyze/boxing"><img src="/static/home/track-boxing.jpg?v={{asset_version}}" width="960" height="540" alt="Two boxers in an amateur bout, each with WarriorIQ's tracked skeleton" loading="lazy" decoding="async"><span class="cg-tile-go" aria-hidden="true">&#8599;</span><div><h3>Boxing</h3><span>Punches only, ten-point must</span></div></a>
-      <a class="cg-tile hx-reveal" style="--i:3" href="/analyze/mma"><img src="/static/home/track-mma.jpg?v={{asset_version}}" width="700" height="440" alt="Two MMA fighters in a cage, each with WarriorIQ's tracked skeleton" loading="lazy" decoding="async"><span class="cg-tile-go" aria-hidden="true">&#8599;</span><div><h3>MMA</h3><span>Strikes and time on the ground</span></div></a>
+      <a class="cg-tile cg-tile-xl hx-reveal" href="/analyze/kickboxing">{{ tracked("track-kickboxing", "Two kickboxers in a ring, one throwing a jab, each with WarriorIQ's tracked skeleton", "(max-width: 900px) 92vw, 62vw") }}<span class="cg-tile-go" aria-hidden="true">&#8599;</span><div><h3>Kickboxing</h3><span>K-1, Low Kick, Kick Light, Point Fighting</span></div></a>
+      <a class="cg-tile hx-reveal" style="--i:1" href="/analyze/muay_thai">{{ tracked("track-muaythai", "Two Muay Thai fighters sparring, each with WarriorIQ's tracked skeleton", "(max-width: 700px) 92vw, (max-width: 900px) 46vw, 32vw") }}<span class="cg-tile-go" aria-hidden="true">&#8599;</span><div><h3>Muay Thai</h3><span>Punches, kicks, knees and elbows</span></div></a>
+      <a class="cg-tile hx-reveal" style="--i:2" href="/analyze/boxing">{{ tracked("track-boxing", "Two boxers in an amateur bout, each with WarriorIQ's tracked skeleton", "(max-width: 700px) 92vw, (max-width: 900px) 46vw, 32vw") }}<span class="cg-tile-go" aria-hidden="true">&#8599;</span><div><h3>Boxing</h3><span>Punches only, ten-point must</span></div></a>
+      <a class="cg-tile hx-reveal" style="--i:3" href="/analyze/mma">{{ tracked("track-mma", "Two MMA fighters in a cage, each with WarriorIQ's tracked skeleton", "(max-width: 700px) 92vw, 46vw") }}<span class="cg-tile-go" aria-hidden="true">&#8599;</span><div><h3>MMA</h3><span>Strikes and time on the ground</span></div></a>
       <a class="cg-tile hx-reveal" style="--i:4" href="/analyze/taekwondo"><img src="/static/home/taekwondo.jpg?v={{asset_version}}" alt="" loading="lazy" decoding="async"><span class="cg-tile-go" aria-hidden="true">&#8599;</span><div><h3>Taekwondo</h3><span>World Taekwondo and ITF</span></div></a>
     </div>
   </div>

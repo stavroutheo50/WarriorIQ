@@ -43,7 +43,7 @@
       {#- A still from the same sport's clip on the home page (owner, 2026-11-09:
           the upload pages in the home page's look). -#}
       {#- The frames with WarriorIQ's real tracking drawn on, as on the home page
-          (2026-11-29). Taekwondo keeps its plain photo until its licence is confirmed. -#}{% set tracked = {'kickboxing': 'track-kickboxing', 'boxing': 'track-boxing', 'muay_thai': 'track-muaythai', 'mma': 'track-mma'} %}<img class="sport-card-photo" src="/static/home/{{ tracked.get(sport, sport|replace('_', '')) }}.jpg?v={{asset_version}}" alt="" loading="lazy" decoding="async">
+          (2026-11-29). Taekwondo keeps its plain photo until its licence is confirmed. -#}{% set tracked = {'kickboxing': 'track-kickboxing', 'boxing': 'track-boxing', 'muay_thai': 'track-muaythai', 'mma': 'track-mma'} %}{% if sport in tracked %}<picture><source type="image/webp" srcset="/static/home/{{ tracked[sport] }}-640.webp?v={{asset_version}}">{% endif %}<img class="sport-card-photo" src="/static/home/{{ tracked.get(sport, sport|replace('_', '')) }}.jpg?v={{asset_version}}" alt="" loading="lazy" decoding="async">{% if sport in tracked %}</picture>{% endif %}
       <span class="sport-card-mark" aria-hidden="true"></span>
       <span class="sport-crest" aria-hidden="true">{{identities[sport].mark}}</span>
       <h2>{{name}}</h2>
