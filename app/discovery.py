@@ -54,7 +54,7 @@ Privacy: fights are private to the account unless shared; uploaded videos are de
 
 - [Home]({base}/): what WarriorIQ is and how it works
 - [Analyse a fight]({base}/analyze): choose a sport and upload a video
-- [Plans]({base}/pricing): Starter (free), Athlete, Coach 5 and Gym
+- [Plans]({base}/pricing): Starter (free), Athlete, Coach and Gym
 - [Ringside Scorer]({base}/scorer): free live round-by-round scoring on a phone, no account needed
 - [For coaches]({base}/fight-video-analysis-for-coaches): rosters, assignments and shared reports
 
