@@ -5627,7 +5627,20 @@ def detect_people(request: Request, job_id: str):
     }
 
 
-def _validated_fighter_box(box: list[float], width: float, height: float, label: str) -> list[float]:
+def _validated_fighter_box(box: list[float], width: float, height: float, label: str,
+                           frame=None) -> list[float]:
+    """A drawn box, checked, and fixed where the fix cannot cost anything.
+
+    Owner's funnel, 2026-11-29: two people picked their fighters and were
+    turned away - one box poked slightly out of the picture, one was drawn
+    too small. Now:
+    - a box partly outside the picture is trimmed to it, when most of it is
+      inside: the part outside has no pixels to analyse anyway;
+    - a box too small to analyse, drawn on a person the selection frame's
+      detector finds at a usable size (``frame``), becomes that person's
+      whole-body box. A fighter who is really too small in the frame is
+      still refused, with what to do about it: analysis quality decides.
+    """
     if len(box) != 4 or any(
         isinstance(value, bool)
         or not isinstance(value, (int, float))
@@ -5636,18 +5649,56 @@ def _validated_fighter_box(box: list[float], width: float, height: float, label:
     ):
         raise HTTPException(400, f"{label} needs four valid coordinates.")
     x1, y1, x2, y2 = (float(value) for value in box)
-    tolerance = 1e-3
-    if x1 < -tolerance or y1 < -tolerance or x2 > width + tolerance or y2 > height + tolerance:
-        raise HTTPException(400, f"Keep the {label} box inside the video frame.")
-    x1, y1 = max(0.0, x1), max(0.0, y1)
-    x2, y2 = min(width, x2), min(height, y2)
     if x2 <= x1 or y2 <= y1:
         raise HTTPException(400, f"Draw the {label} box from one corner to the opposite corner.")
+    drawn_area = (x2 - x1) * (y2 - y1)
+    cx1, cy1, cx2, cy2 = max(0.0, x1), max(0.0, y1), min(width, x2), min(height, y2)
+    inside = max(0.0, cx2 - cx1) * max(0.0, cy2 - cy1)
+    if inside < 0.5 * drawn_area:
+        raise HTTPException(400, f"Most of the {label} box is outside the picture. Draw it around the fighter inside the video.")
+    x1, y1, x2, y2 = cx1, cy1, cx2, cy2
     minimum_width = max(16.0, width * 0.025)
     minimum_height = max(32.0, height * 0.10)
     if x2 - x1 < minimum_width or y2 - y1 < minimum_height:
-        raise HTTPException(400, f"Draw a larger full-body box around {label}.")
+        snapped = _snap_to_person([x1, y1, x2, y2], frame, width, height, minimum_width, minimum_height)
+        if snapped is None:
+            raise HTTPException(400, (
+                f"The {label} box is too small to analyse. Draw it from head to feet around the whole fighter; "
+                "if they are this small in the picture, pick a moment where they are closer to the camera."))
+        return snapped
     return [x1, y1, x2, y2]
+
+
+def _snap_to_person(box: list[float], frame, width: float, height: float,
+                    minimum_width: float, minimum_height: float) -> list[float] | None:
+    """The whole-body box of the detected person a too-small drawn box sits on, if big enough."""
+    if frame is None or width <= 0 or height <= 0:
+        return None
+    frame_height, frame_width = frame.shape[:2]
+    # Only on the same picture the box was drawn on (a turned video's saved
+    # frame may not be turned): same shape, or nothing is guessed.
+    if abs(frame_width / max(1, frame_height) - width / height) > 0.02:
+        return None
+    people = detect_people_in_frame(frame, min_confidence=CANDIDATE_CONFIDENCE, limit=50)
+    if not people:
+        return None
+    sx, sy = frame_width / width, frame_height / height
+    drawn = [box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy]
+    drawn_area = max(1.0, (drawn[2] - drawn[0]) * (drawn[3] - drawn[1]))
+    best, best_share = None, 0.0
+    for person in people:
+        p = person["box"]
+        inter = (max(0.0, min(p[2], drawn[2]) - max(p[0], drawn[0]))
+                 * max(0.0, min(p[3], drawn[3]) - max(p[1], drawn[1])))
+        share = inter / drawn_area
+        if share > best_share:
+            best, best_share = p, share
+    if best is None or best_share < 0.6:
+        return None
+    snapped = [max(0.0, best[0] / sx), max(0.0, best[1] / sy), min(width, best[2] / sx), min(height, best[3] / sy)]
+    if snapped[2] - snapped[0] < minimum_width or snapped[3] - snapped[1] < minimum_height:
+        return None
+    return snapped
 
 
 def _person_inside(person: list[float], drawn: list[float]) -> bool:
@@ -6248,8 +6299,8 @@ def pair_check(request: Request, job_id: str, payload: PairCheckPayload):
     if chosen_frame is None:
         return {"checked": False}
     height, width = chosen_frame.shape[:2]
-    fighter_a_box = _validated_fighter_box(payload.fighter_a_box, width, height, "Fighter A")
-    fighter_b_box = _validated_fighter_box(payload.fighter_b_box, width, height, "Fighter B")
+    fighter_a_box = _validated_fighter_box(payload.fighter_a_box, width, height, "Fighter A", chosen_frame)
+    fighter_b_box = _validated_fighter_box(payload.fighter_b_box, width, height, "Fighter B", chosen_frame)
     faint = _faint_boxes(chosen_frame, {"A": fighter_a_box, "B": fighter_b_box}, width, height)
     faint_message = None
     if faint:
@@ -6298,13 +6349,16 @@ def start(request: Request, job_id: str, payload: StartPayload):
         if selection is None:
             raise HTTPException(409, "The selected frame is unavailable. Choose another frame.")
         video_height, video_width = selection.shape[:2]
-    fighter_a_box = _validated_fighter_box(payload.fighter_a_box, video_width, video_height, "Fighter A")
+    selection_frame = cv2.imread(str(OUTPUTS / job_id / "selection.jpg"))
+    fighter_a_box = _validated_fighter_box(payload.fighter_a_box, video_width, video_height, "Fighter A",
+                                           selection_frame)
     job = _apply_trim(job_id, job, payload.trim_start_seconds, payload.trim_end_seconds)
     if payload.solo:
         return _start_solo(request, job_id, job, fighter_a_box, video_width, video_height, capacity)
     if payload.fighter_b_box is None:
         raise HTTPException(400, "Draw a box around Fighter B too, or choose a solo session for a video of one person.")
-    fighter_b_box = _validated_fighter_box(payload.fighter_b_box, video_width, video_height, "Fighter B")
+    fighter_b_box = _validated_fighter_box(payload.fighter_b_box, video_width, video_height, "Fighter B",
+                                           selection_frame)
     # Two close fighters overlap; only two boxes that are nearly the same box
     # are refused, and never a box drawn by hand (core/selection_check.py).
     overlap = pair_verdict(fighter_a_box, fighter_b_box, a_drawn=payload.fighter_a_drawn,
