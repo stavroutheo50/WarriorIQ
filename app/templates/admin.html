@@ -257,6 +257,7 @@
   <table class="admin-table"><thead><tr><th>Stage</th><th>Median seconds</th><th>Share</th></tr></thead><tbody>
   {% for row in speed.stages %}<tr><td>{{ row.label }}</td><td>{{ row.seconds }}</td><td>{{ row.share }}%</td></tr>{% endfor %}
   </tbody></table>
+  {% if speed.models %}<p class="small">Pose model: {% for model in speed.models %}<strong>{{ model.name }}</strong> ({{ model.runs }} run{{ '' if model.runs == 1 else 's' }}, {{ 'TensorRT engine' if model.engine else 'PyTorch, not the TensorRT engine' }}){{ ', ' if not loop.last }}{% endfor %}{% if speed.median_imgsz %} · median size {{ speed.median_imgsz }} px{% endif %}.</p>{% endif %}
   {% if speed.frame_steps_ms %}<h3>Inside the frame pass</h3><p class="small muted">Milliseconds per analysed frame, median.{% if speed.compute %} Computed on {{ speed.compute|join(', ') }}.{% endif %}</p>
   <table class="admin-table"><thead><tr><th>Step</th><th>ms per frame</th></tr></thead><tbody>{% for row in speed.frame_steps_ms %}<tr><td>{{ row.key|replace('_', ' ') }}</td><td>{{ row.value }}</td></tr>{% endfor %}</tbody></table>{% endif %}
   {% if speed.backtrack_steps_s %}<h3>Inside the backward identity pass</h3><p class="small muted">Seconds, median.</p>

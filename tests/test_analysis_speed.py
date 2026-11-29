@@ -12,7 +12,8 @@ def _write(root, name, total, video, frame_pass):
     stages["frame_pass"] = frame_pass
     (folder / "report.json").write_text(json.dumps({"performance": {
         "stage_seconds": stages, "segment_duration_seconds": video, "analysis_seconds": total,
-        "frame_pass_breakdown_per_frame": {"pose_model": frame_pass / 1000, "decode": 0.002}},
+        "frame_pass_breakdown_per_frame": {"pose_model": frame_pass / 1000, "decode": 0.002},
+        "pose_model": "C:\\WarriorIQ\\models\\yolo26m-pose.pt", "final_imgsz": 640},
         "tracking": {"backtrack": {"time_split": {"pose": 10.0}}}}))
 
 
@@ -28,6 +29,8 @@ def test_medians_per_stage_longest_first(tmp_path):
     assert result["stages"][0]["key"] == "frame_pass" and result["stages"][0]["seconds"] == 70.0
     assert result["frame_steps_ms"][0] == {"key": "pose_model", "value": 70.0}
     assert result["backtrack_steps_s"] == [{"key": "pose", "value": 10.0}]
+    assert result["models"] == [{"name": "yolo26m-pose.pt", "runs": 3, "engine": False}]
+    assert result["median_imgsz"] == 640
 
 
 def test_no_reports(tmp_path):
