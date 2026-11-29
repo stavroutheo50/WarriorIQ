@@ -227,6 +227,7 @@ EMAIL_EVENTS = {
     "report_ready_emailed": "Fight report ready",
     "analysis_failed_emailed": "Analysis could not finish",
     "weekly_email_sent": "Weekly progress email",
+    "first_video_nudge_sent": "First-video tips",
 }
 # Sent to someone other than the account the event belongs to.
 _OTHER_RECIPIENT = {"guardian_approval_requested": "the guardian named at sign-up",

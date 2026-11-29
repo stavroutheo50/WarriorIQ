@@ -71,7 +71,7 @@ from core.config import (
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
 from core.release_validation import assess_end_to_end_validation, end_to_end_metadata
-from core.db import update_weekly_email, weekly_email_account_ids
+from core.db import new_account_ids_between, update_weekly_email, weekly_email_account_ids
 from core.db import (
     HandleTaken, accept_follow, count_follows, follow_status,
     answer_org_invite, create_org_invite, create_organisation, end_org_membership, gym_athletes_for_coach,
@@ -168,6 +168,7 @@ from core.retention import (
 from core import training_consent
 from app import admin_overview
 from app import weekly_email
+from app import first_video_email
 from core.scout import scout
 from app import site_backup
 from app import qa_fighters
@@ -2223,6 +2224,11 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
         # ignores an ended one; this keeps the stored row honest.
         clear_expired_plan_overrides()
         _last_saved_video_cleanup = now
+        # The first-video email (app/first_video_email.py), once per new account.
+        try:
+            _send_first_video_emails(datetime.now(timezone.utc))
+        except Exception:                                               # noqa: BLE001
+            LOGGER.exception("first_video_email_sweep_failed")
         # Monday's weekly progress email (app/weekly_email.py), once per account per week.
         try:
             _send_weekly_emails(datetime.now(timezone.utc))
@@ -2242,6 +2248,30 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
                 resource_id=backup.get("name", ""), metadata={"scheduled": True, **{
                     key: backup[key] for key in ("bytes", "error", "removed") if key in backup}},
             )
+
+
+def _send_first_video_emails(now: datetime) -> int:
+    """Email new accounts that agreed to product emails and have not chosen a video yet."""
+    base = SETTINGS.public_base_url or "https://warrioriq.eu"
+    sent = 0
+    for account_id in new_account_ids_between(*first_video_email.window(now)):
+        marker = str(account_id)
+        if has_security_event_for(first_video_email.EVENT, marker):
+            continue
+        account = get_account(account_id) or {}
+        if (not account.get("email") or social.is_minor_account(account)
+                or (SETTINGS.require_email_verification and not account.get("email_verified_at"))):
+            continue
+        profile_id = int(account.get("profile_id") or 0)
+        uploaded = bool(profile_id and list_fights(profile_id)) or any(
+            _job_account_id(job) == account_id for _, job in list_jobs())
+        if uploaded:
+            continue
+        delivered = send_transactional_email(account["email"], first_video_email.SUBJECT, first_video_email.body(base))
+        record_security_event(first_video_email.EVENT, account_id=account_id, resource_type="account",
+                              resource_id=marker, metadata={"email_delivery": "sent" if delivered else "unavailable"})
+        sent += int(bool(delivered))
+    return sent
 
 
 def _send_weekly_emails(now: datetime) -> int:
