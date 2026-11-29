@@ -71,6 +71,7 @@ from core.config import (
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
 from core.release_validation import assess_end_to_end_validation, end_to_end_metadata
+from core.db import set_pinned_fighter
 from core.db import (check_email_verification_code, code_attempts_left, new_account_ids_between,
                      unverified_account_ids_between, update_weekly_email, weekly_email_account_ids)
 from core.db import (
@@ -8971,6 +8972,10 @@ def _main_fighter_id(request: Request) -> int | None:
     if not roster:
         return None
     profile = get_profile(profile_id) or {}
+    # The fighter pinned to the top of Fight Camp (2026-11-30) comes first.
+    pinned = profile.get("pinned_fighter_id")
+    if pinned is not None and any(int(f["id"]) == int(pinned) for f in roster):
+        return int(pinned)
     own = " ".join(str(profile.get("display_name") or "").split()).casefold()
     named = next((f for f in roster if own and " ".join(str(f.get("name") or "").split()).casefold() == own), None)
     if named:
@@ -8979,6 +8984,44 @@ def _main_fighter_id(request: Request) -> int | None:
     if most is not None and any(int(f["id"]) == int(most) for f in roster):
         return int(most)
     return int(roster[0]["id"]) if len(roster) == 1 else None
+
+
+def _fighter_tabs(profile_id: int, fights: list[dict], requested: str = "", *,
+                 default_all: bool = False) -> dict | None:
+    """One tab per roster fighter, the pinned one first (owner, 2026-11-30).
+
+    None with fewer than two fighters: one person needs no tabs. `requested`
+    is the ?fighter= value ("all" for every fighter where that is allowed);
+    a fighter not on this roster is ignored, never shown.
+    """
+    roster = list_fighters(int(profile_id))
+    if len(roster) < 2:
+        return None
+    pinned = (get_profile(int(profile_id)) or {}).get("pinned_fighter_id")
+    counts = Counter(f.get("fighter_id") for f in fights)
+    ids = {int(f["id"]) for f in roster}
+    pinned = int(pinned) if pinned is not None and int(pinned) in ids else None
+    chosen = None
+    if requested.isdigit() and int(requested) in ids:
+        chosen = int(requested)
+    elif requested != "all" and not default_all:
+        chosen = pinned if pinned is not None else _athlete_fighter_id(fights)
+    ordered = sorted(roster, key=lambda f: (int(f["id"]) != pinned, str(f.get("name") or "").casefold()))
+    return {"selected": chosen, "pinned": pinned,
+            "fighters": [{"id": int(f["id"]), "name": f.get("name") or "Fighter", "fights": counts.get(int(f["id"]), 0),
+                          "pinned": int(f["id"]) == pinned, "selected": int(f["id"]) == chosen} for f in ordered]}
+
+
+@app.post("/fighters/{fighter_id}/pin", dependencies=[Depends(require_csrf)])
+def pin_fighter(request: Request, fighter_id: int, next: str = Form("/camp")):
+    """Put one roster fighter at the top of Fight Camp and the Fight library."""
+    profile_id = _profile_id(request)
+    if profile_id is None:
+        return RedirectResponse("/login", status_code=303)
+    if fighter_id not in {int(f["id"]) for f in list_fighters(profile_id)}:
+        raise HTTPException(404)
+    set_pinned_fighter(profile_id, fighter_id)
+    return RedirectResponse(_safe_next(next or "/camp"), status_code=303)
 
 
 def _athlete_fighter_id(fights: list[dict]) -> int | None:
@@ -9200,7 +9243,7 @@ def _is_solo_fight(fight: dict) -> bool:
 
 
 @app.get("/history", response_class=HTMLResponse)
-def history_page(request: Request, cancelled: str = "", deleted: str = ""):
+def history_page(request: Request, cancelled: str = "", deleted: str = "", fighter: str = ""):
     profile_id = _profile_id(request)
     fights = list_fights(profile_id) if profile_id is not None else []
     for fight in fights:
@@ -9222,6 +9265,11 @@ def history_page(request: Request, cancelled: str = "", deleted: str = ""):
         fight["duplicate_number"] = seen_uploads.get(key, 0) + 1
         seen_uploads[key] = fight["duplicate_number"]
     pending = _pending_jobs_for_owner(_owner_key(request)) if profile_id is not None else []
+    # Fighter tabs (owner, 2026-11-30): "All fighters" by default, the pinned
+    # fighter's tab first.
+    tabs = _fighter_tabs(profile_id, fights, fighter, default_all=True) if profile_id is not None else None
+    if tabs and tabs["selected"] is not None:
+        fights = [f for f in fights if f.get("fighter_id") == tabs["selected"]]
     return templates.TemplateResponse(
         request=request, name="history.html",
         context={"request": request, "fights": fights, "pending": pending,
@@ -9230,7 +9278,7 @@ def history_page(request: Request, cancelled: str = "", deleted: str = ""):
                  # Library filters (#33): the sports and rulesets actually present.
                  "filter_rulesets": sorted({f.get("ruleset") for f in fights if f.get("ruleset")}),
                  "filter_sports": sorted({_ruleset_sport(f.get("ruleset")) for f in fights if f.get("ruleset")}),
-                 "signed_in": profile_id is not None},
+                 "signed_in": profile_id is not None, "roster_tabs": tabs},
     )
 
 
@@ -9515,7 +9563,7 @@ def _first_report_page(request: Request):
 
 @app.get("/camp", response_class=HTMLResponse)
 def fight_camp_page(request: Request, error: str = "", name: str = "", session: str = "", redeem: str = "",
-                    full: str = ""):
+                    full: str = "", fighter: str = ""):
     """Fight Camp: missions from the latest fight, progress, and the squad.
 
     Progress (/dashboard) and the coach portal (/coach) were two pages about
@@ -9552,7 +9600,11 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
     # it charted every fight in the workspace: a teammate's 40% guard became
     # the athlete's "last fight" and the headline read -18 points. Fights with
     # no roster fighter (analysed before the roster existed) stay in.
-    athlete_id = _athlete_fighter_id(fights)
+    # One tab per roster fighter (owner, 2026-11-30): the one asked for, else
+    # the one pinned to the top, else the one most fights are filed under.
+    tabs = _fighter_tabs(profile_id, fights, fighter)
+    athlete_id = (tabs["selected"] if tabs and tabs["selected"] is not None
+                  else _athlete_fighter_id(fights))
     records = [record for record in _reports_for_profile(profile_id)
                if athlete_id is None or record.get("fighter_id") in (None, athlete_id)]
     default_fighter = profile.get("default_fighter", "A")
@@ -9599,11 +9651,14 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
         context={
             "request": request, "profile": profile, "signed_in": True, "progress": progress,
             "video_retention_days": SETTINGS.saved_video_retention_days,
-            "athlete_name": _athlete_name(profile, fights),
+            # The open tab's fighter, when there are tabs (2026-11-30).
+            "athlete_name": (next((f["name"] for f in tabs["fighters"] if f["selected"]), None)
+                             if tabs else None) or _athlete_name(profile, fights),
             "other_fighter_fights": other_fights,
             "assignments": assignments,
             "camp": camp,
             "recurring": recurring,
+            "roster_tabs": tabs,
             "standing": camp_standing(points, sessions, today),
             # The last 30, 60 and 90 days (app/progress_periods.py).
             "periods": period_summary(progress.get("points") or [], sessions),

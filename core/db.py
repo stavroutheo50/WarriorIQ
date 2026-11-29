@@ -572,6 +572,10 @@ def _init_db_schema() -> None:
             if column not in columns:
                 con.execute(f"ALTER TABLE profiles ADD COLUMN {column} {definition}")
         con.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_handle ON profiles(handle) WHERE handle IS NOT NULL")
+        # The fighter a coach pins to the top of Fight Camp and the Fight
+        # library (owner, 2026-11-30). Nullable: nothing pinned until chosen.
+        if "pinned_fighter_id" not in columns:
+            con.execute("ALTER TABLE profiles ADD COLUMN pinned_fighter_id INTEGER")
         if "account_type" not in columns:
             # Athlete unless told otherwise: an existing workspace holds one
             # person's fights, and upgrading somebody to a coach account they
@@ -785,6 +789,13 @@ def get_profile(profile_id: int = 1) -> dict | None:
     with connection() as con:
         row = con.execute("SELECT * FROM profiles WHERE id=?", (profile_id,)).fetchone()
         return dict(row) if row else None
+
+
+def set_pinned_fighter(profile_id: int, fighter_id: int | None) -> None:
+    init_db()
+    with connection() as con:
+        con.execute("UPDATE profiles SET pinned_fighter_id=? WHERE id=?",
+                    (None if fighter_id is None else int(fighter_id), int(profile_id)))
 
 
 def update_profile(

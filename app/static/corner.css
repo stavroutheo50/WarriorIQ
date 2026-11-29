@@ -146,3 +146,17 @@ picture { display: contents; }
   .pricing-grid.pricing-grid-athletes .pricing-card,
   .pricing-grid.pricing-grid-teams .pricing-card { grid-column: auto !important; }
 }
+
+/* Fighter tabs on Fight Camp and the Fight library (owner, 2026-11-30). */
+.fighter-tabs { display: flex; gap: 8px; margin: 4px 0 8px; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
+.fighter-tabs::-webkit-scrollbar { display: none; }
+.fighter-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px; border-radius: 999px;
+  border: 1px solid var(--wiq-line-soft); background: var(--wiq-field-bg); color: var(--glass-text-soft); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.fighter-tab small { padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, .08); font-size: 12px; }
+.fighter-tab:hover { color: var(--wiq-text); border-color: rgba(90, 160, 255, .5); }
+.fighter-tab.is-on { background: var(--wiq-a); border-color: var(--wiq-a); color: var(--wiq-ink-on-bright); }
+.fighter-tab.is-on small { background: rgba(6, 18, 26, .18); }
+.fighter-tab-pin { color: var(--wiq-warning); }
+.fighter-tab.is-on .fighter-tab-pin { color: inherit; }
+.fighter-pin { margin: 0 0 12px; }
+.fighter-pin button { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-size: 14px; }
