@@ -125,6 +125,10 @@ class Settings:
         str(MODELS / "yolo26m-pose.engine"),
     )
     tracker: str = os.getenv("WARRIORIQ_TRACKER", str(MODELS / "warrioriq_botsort.yaml"))
+    # Optional, for an A/B test on the analysis PC (2026-11-30): run BoT-SORT's
+    # camera-motion estimate on a frame this many times smaller per side
+    # (Ultralytics' own default is 2). Unset leaves tracking exactly as it is.
+    gmc_downscale: int | None = (int(os.getenv("WARRIORIQ_GMC_DOWNSCALE")) if os.getenv("WARRIORIQ_GMC_DOWNSCALE", "").isdigit() else None)
     # "auto" selects CUDA when available and CPU everywhere else.
     device: str = os.getenv("WARRIORIQ_DEVICE", "auto")
     # SQLite's default rollback journal takes an exclusive lock for every
