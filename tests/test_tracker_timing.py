@@ -1,6 +1,7 @@
 """The tracker's own time is reported apart from the pose model (2026-11-30)."""
 
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 from core import pose_tracker
@@ -48,3 +49,23 @@ def test_the_optional_downscale_is_applied(monkeypatch):
         assert owner.model.predictor.trackers[0].gmc.downscale == 4
     finally:
         object.__setattr__(pose_tracker.SETTINGS, "gmc_downscale", None)
+
+
+def test_a_timing_reset_between_passes_cannot_fail_the_analysis(monkeypatch):
+    """2026-11-30: the frame pass replaced ``timing`` with two keys after the
+    tracker's timers were installed, and every analysis failed on its first
+    frame with KeyError 'camera_motion'."""
+    owner = _owner(monkeypatch)
+    owner._instrument_tracker()
+    owner.timing = {"pose_model": 0.0, "appearance": 0.0}     # the old reset
+    owner.model.predictor.trackers[0].update()
+    assert owner.timing["camera_motion"] > 0
+    assert owner.timing["tracker_association"] > 0
+
+
+def test_the_frame_pass_resets_every_timer():
+    source = (Path(__file__).resolve().parents[1] / "core" / "analyzer.py").read_text(encoding="utf-8")
+    reset = source[source.index("pose_tracker.timing = {"):]
+    reset = reset[:reset.index("}") + 1]
+    for key in ("pose_model", "appearance", "tracker_association", "camera_motion"):
+        assert f'"{key}"' in reset

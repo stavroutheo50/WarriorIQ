@@ -1431,7 +1431,12 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
     # Where each analysed frame's time goes, so the next speed-up is chosen by
     # measurement rather than guessed at. Pose model and appearance are timed
     # inside PoseTracker.track; "other" is whatever the named steps leave.
-    pose_tracker.timing = {"pose_model": 0.0, "appearance": 0.0}
+    # All four keys: the tracker's timers, installed on its first frame
+    # (PoseTracker._instrument_tracker), add to the last two. 2026-11-30: a
+    # reset to the first two only failed every analysis on its first frame.
+    pose_tracker.timing = {"pose_model": 0.0, "appearance": 0.0,
+                           "tracker_association": 0.0, "camera_motion": 0.0}
+    pose_tracker._tracked_before = 0.0
     pose_tracker.prepared_seconds_used = 0.0
     # The last three were "other" until 2026-10-13: on an RTX 5060 "other" was
     # 0.027-0.049 s of a 0.093 s frame, against 0.004 s on a CPU worker, and
