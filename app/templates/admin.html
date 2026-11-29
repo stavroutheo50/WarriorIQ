@@ -247,6 +247,19 @@
   </div>
 </section>
 
+<section class="card admin-section" id="adminSpeed" aria-labelledby="adminSpeedTitle">
+  {#- Where analysis time goes (app/analysis_speed.py): the median of each
+      stage over the newest real reports, longest first. To speed analysis
+      up, cut waste in the longest stage; never lower the analysis itself. -#}
+  <div class="eyebrow">Analysis speed</div><h2 id="adminSpeedTitle">Where analysis time goes</h2>
+  {% if speed.runs %}
+  <p class="muted">Median over the newest {{ speed.runs }} analysed video{{ '' if speed.runs == 1 else 's' }}: {{ speed.median_analysis_seconds }} s of analysis for {{ speed.median_video_seconds }} s of video, {{ speed.median_ratio }}&times; the video's length.</p>
+  <table class="admin-table"><thead><tr><th>Stage</th><th>Median seconds</th><th>Share</th></tr></thead><tbody>
+  {% for row in speed.stages %}<tr><td>{{ row.label }}</td><td>{{ row.seconds }}</td><td>{{ row.share }}%</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No analysed videos with timings on this server yet.</p>{% endif %}
+</section>
+
 <section class="card admin-section" id="adminTools" aria-labelledby="adminToolsTitle">
   <div class="eyebrow">Tools</div><h2 id="adminToolsTitle">Email, backups, server and clean-up</h2>
   {% if tool_result and not request.query_params.get('tool', '').startswith('plan_') %}<p class="notice {{ 'bad' if 'failed' in tool_result or 'Nothing' in tool_result or 'No database' in tool_result else 'good' }}" role="status">{{ tool_result }}</p>{% endif %}
