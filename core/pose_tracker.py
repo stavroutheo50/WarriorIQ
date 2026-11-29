@@ -666,6 +666,11 @@ class PoseTracker:
 
     _tracked_before = 0.0
 
+    def _add_time(self, key: str, seconds: float) -> None:
+        # .get, not +=: the analysis replaces self.timing between passes, and a
+        # timer must never be what fails an analysis (2026-11-30).
+        self.timing[key] = self.timing.get(key, 0.0) + seconds
+
     def _instrument_tracker(self) -> None:
         """Time the live tracker's update and its camera-motion step, once per tracker.
 
@@ -695,18 +700,19 @@ class PoseTracker:
                 try:
                     return apply(*args, **kwargs)
                 finally:
-                    self.timing["camera_motion"] += time.perf_counter() - started
+                    self._add_time("camera_motion", time.perf_counter() - started)
             gmc.apply = timed_apply
         update = tracker.update
 
         def timed_update(*args, **kwargs):
             started = time.perf_counter()
-            motion_before = self.timing["camera_motion"]
+            motion_before = self.timing.get("camera_motion", 0.0)
             try:
                 return update(*args, **kwargs)
             finally:
                 spent = time.perf_counter() - started
-                self.timing["tracker_association"] += spent - (self.timing["camera_motion"] - motion_before)
+                self._add_time("tracker_association",
+                               spent - (self.timing.get("camera_motion", 0.0) - motion_before))
         tracker.update = timed_update
 
     def _prepared_tracker(self):
