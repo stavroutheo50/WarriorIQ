@@ -123,7 +123,7 @@ PLANS = {
     # identical - a coach with five fighters needs the same reports as one with
     # thirty, just fewer of them.
     "coach_5": {
-        "label": "Coach 5",
+        "label": "Coach",  # "Coach 5" until 2026-11-30 (owner: "simple Coach")
         "price": "€29.99",
         "period": "per month",
         "description": "For a corner working with a handful of fighters.",
@@ -157,7 +157,7 @@ PLANS = {
         "description": "For a club squad training through a season.",
         "limit_label": "Up to 15 fighters",
         "report_label": "Complete report",
-        "feature_spec": ["Up to 15 fighters on the roster", DAILY, "Everything in Coach 5",
+        "feature_spec": ["Up to 15 fighters on the roster", DAILY, "Everything in Coach",
                          "Squad view and per-fighter trends", "Fight comparisons across the roster"],
         "daily_limit": 20,
         "monthly_limit": None,
@@ -215,7 +215,7 @@ PLANS = {
         "description": "The unlimited WarriorIQ suite for busy gyms and fight teams.",
         "limit_label": "Unlimited fighters",
         "report_label": "Complete report",
-        "feature_spec": [DAILY, "Everything in Coach 5", "Complete reports for every fight", "Coach assignments and private sharing", "Saved fight library and comparisons", "Priority gym onboarding"],
+        "feature_spec": [DAILY, "Everything in Coach", "Complete reports for every fight", "Coach assignments and private sharing", "Saved fight library and comparisons", "Priority gym onboarding"],
         "daily_limit": None,
         "monthly_limit": None,
         "unlimited": True,
@@ -253,7 +253,7 @@ DEFAULT_ALLOWANCE_PERIOD = os.getenv("WARRIORIQ_ALLOWANCE_PERIOD", "day").strip(
 
 
 def offered_plans() -> dict:
-    """The plans on sale: Starter, Athlete, Coach 5 and Gym (owner, 2026-11-30)."""
+    """The plans on sale: Starter, Athlete, Coach and Gym (owner, 2026-11-30)."""
     return {key: plan for key, plan in PLANS.items() if not plan.get("retired")}
 
 def allowance(plan: dict) -> dict:

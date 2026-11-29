@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block head %}<link rel="stylesheet" href="/static/components.css?v={{asset_version}}">{% endblock %}
 {% block title %}Plans · WarriorIQ{% endblock %}
-{% block description %}Compare WarriorIQ's four plans: Starter, Athlete, Coach 5 and Gym.{% endblock %}
+{% block description %}Compare WarriorIQ's four plans: Starter, Athlete, Coach and Gym.{% endblock %}
 {% block content %}
 <header class="pricing-hero">
   <div class="eyebrow">WarriorIQ plans</div>
@@ -135,13 +135,21 @@
     {% endif %}
   </section>
 {% endmacro %}
+{#- The two groups side by side on a wide screen, so all four plans fit on
+    one screen (owner, 2026-11-30); stacked on a phone. -#}
+<div class="pricing-groups">
+<div class="pricing-col">
 <h2 class="pricing-group">For one fighter</h2>
 <div class="pricing-grid pricing-grid-athletes">
 {% for key,plan in plans.items() if plan.roster_limit == 1 %}{{ plan_card(key, plan) }}{% endfor %}
 </div>
+</div>
+<div class="pricing-col">
 <h2 class="pricing-group">For coaches and gyms</h2>
 <div class="pricing-grid pricing-grid-teams">
 {% for key,plan in plans.items() if plan.roster_limit != 1 %}{{ plan_card(key, plan) }}{% endfor %}
+</div>
+</div>
 </div>
 {#- The comparison table used to sit above the cards, so every plan was
     shown twice and the page was twice as long (visual audit, 2026-11-24).

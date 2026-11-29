@@ -13,6 +13,8 @@
    2026-11-26 (owner): a smaller headline beside the example fight, as the
    hero was before; "Analyse a fight" on a bigger button; no divider lines
    between sections and less empty space.
+   2026-11-30 (owner): everything about a fifth smaller - at 100% zoom on a
+   laptop the hero was too big to see at once.
    Motion: the headline and button rise in on load, the photo settles in,
    sections reveal as they scroll in (home.js, .hx-reveal). prefers-reduced-motion
    turns all of it off.
@@ -51,22 +53,22 @@
 /* Words on the left, the example fight on the right; stacked on phones. */
 .cg-hero-grid { width: min(1240px, calc(100% - 40px)); margin: 0 auto; padding: clamp(20px, 3vw, 40px) 0 clamp(24px, 3vw, 40px);
   display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: center; gap: clamp(28px, 4vw, 56px); }
-.cg-hero-copy { display: flex; flex-direction: column; align-items: center; text-align: center; gap: clamp(24px, 2.6vw, 32px); }
+.cg-hero-copy { display: flex; flex-direction: column; align-items: center; text-align: center; gap: clamp(18px, 2vw, 26px); }
 /* Beside the tall phone the words sit high, not centred, so the top of the page is never empty. */
 @media (min-width: 901px) { .cg-hero-copy { align-self: center; } }
-.cg-title { margin: 0; font-weight: 800; font-size: clamp(46px, 5.6vw, 88px); line-height: 1; letter-spacing: -.05em; text-wrap: balance; }
+.cg-title { margin: 0; font-weight: 800; font-size: clamp(38px, 4.3vw, 66px); line-height: 1; letter-spacing: -.05em; text-wrap: balance; }
 /* The last word turns over: fix, drill, keep, attack (index.html). */
 .cg-rotor { display: block; height: 1.08em; overflow: hidden; }
 .cg-rotor-track { display: flex; flex-direction: column; }
 .cg-rotor b { display: block; height: 1.08em; line-height: 1.08em; font-weight: inherit; }
 /* Three short points under the button, so the left side is never empty. */
 .cg-points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 620px; margin: 8px 0 0; padding: 0; list-style: none; }
-.cg-points li { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 18px; background: var(--cg-panel); border: 1px solid var(--cg-line); text-align: left; }
+.cg-points li { display: flex; flex-direction: column; gap: 3px; padding: 11px 14px; border-radius: 18px; background: var(--cg-panel); border: 1px solid var(--cg-line); text-align: left; }
 .cg-points b { font-size: 15px; } .cg-points span { font-size: 13px; color: var(--cg-soft); line-height: 1.4; }
 .cg-title span { display: block; }
 .cg-title .cg-title-blue { color: var(--cg-blue-light); }
 .cg-cta { display: flex; flex-direction: column; align-items: center; gap: 16px; }
-.cg .btn.cg-btn { min-height: 76px; padding: 0 60px; font-size: 23px; font-weight: 700; border-radius: 999px !important; }
+.cg .btn.cg-btn { min-height: 60px; padding: 0 46px; font-size: 19px; font-weight: 700; border-radius: 999px !important; }
 .cg-trust { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px; margin: 0; padding: 0; list-style: none; font-size: 14px; color: var(--cg-faint); }
 .cg-trust li { display: inline-flex; align-items: center; gap: 7px; }
 .cg-trust li::before { content: "\2713"; color: var(--cg-blue-light); font-weight: 800; }
@@ -78,10 +80,10 @@
 .cg-float { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .cg-float i { width: 9px; height: 9px; border-radius: 50%; background: var(--cg-blue-light); }
 .cg-float-a { left: -14%; top: 18%; } .cg-float-b { right: -6%; bottom: 9%; } .cg-float-b i { background: var(--wiq-success); }
-.cg-phone { position: relative; width: min(340px, 100%); margin: 0; padding: 12px; border-radius: 48px; background: var(--cg-deep);
+.cg-phone { position: relative; width: min(300px, 100%); margin: 0; padding: 12px; border-radius: 48px; background: var(--cg-deep);
   border: 1px solid rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .04), 0 40px 80px -30px rgba(0, 0, 0, .9); }
 .cg-phone::before { content: ""; position: absolute; top: 22px; left: 50%; z-index: 2; width: 96px; height: 26px; border-radius: 999px; background: var(--cg-deep); translate: -50% 0; }
-.cg-phone-screen { display: flex; flex-direction: column; gap: 10px; padding: 52px 14px 16px; border-radius: 37px; background: var(--cg-ground); overflow: hidden; text-align: left; }
+.cg-phone-screen { display: flex; flex-direction: column; gap: 8px; padding: 46px 12px 14px; border-radius: 37px; background: var(--cg-ground); overflow: hidden; text-align: left; }
 .cg-phone-bar { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 700; }
 .cg-phone-pill { padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, .07); font-size: 12px; font-weight: 600; color: var(--cg-soft); }
 .cg-phone-video { position: relative; border-radius: 16px; overflow: hidden; }
@@ -94,7 +96,7 @@
 .cg-phone-progress s { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--cg-blue-light); }
 .cg-phone-progress i:first-child s { width: 100%; }
 /* The story's cards take turns in one place (reduced motion: the first only). */
-.cg-phone-slides { position: relative; height: 262px; }
+.cg-phone-slides { position: relative; height: 240px; }
 .cg-slide { position: absolute; inset: 0; }
 .cg-slide + .cg-slide { visibility: hidden; }
 .cg-phone-live { position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; background: rgba(10, 15, 24, .65); font-size: 12px; font-weight: 600; }
@@ -113,9 +115,9 @@
 .cg-credit { margin: 14px 0 0; font-size: 12px; color: var(--cg-faint); text-align: center; }
 
 /* Sports and rulesets, sliding past under the hero. */
-.cg-marquee { width: 100vw; margin: 8px 0 0 calc(50% - 50vw); padding: 16px 0; overflow: hidden; background: var(--cg-blue); color: var(--wiq-text); }
+.cg-marquee { width: 100vw; margin: 8px 0 0 calc(50% - 50vw); padding: 10px 0; overflow: hidden; background: var(--cg-blue); color: var(--wiq-text); }
 .cg-marquee-track { display: flex; width: max-content; gap: 0; }
-.cg-marquee span { display: inline-flex; align-items: center; font-family: var(--cg-display); font-weight: 800; font-size: clamp(22px, 2.4vw, 32px); letter-spacing: -.03em; white-space: nowrap; }
+.cg-marquee span { display: inline-flex; align-items: center; font-family: var(--cg-display); font-weight: 800; font-size: clamp(16px, 1.6vw, 22px); letter-spacing: -.02em; white-space: nowrap; }
 .cg-marquee span::after { content: "\2726"; margin: 0 28px; font-size: .6em; opacity: .7; }
 
 /* One full-colour band, for rhythm. */
@@ -205,7 +207,7 @@
   .cg-points b { font-size: 13px; }
   .cg-points span { display: none; }
   .cg-hero-grid { width: calc(100% - 32px); padding-top: 16px; gap: 24px; }
-  .cg .btn.cg-btn { width: 100%; min-height: 68px; padding: 0 24px; font-size: 21px; }
+  .cg .btn.cg-btn { width: 100%; min-height: 58px; padding: 0 24px; font-size: 18px; }
   .cg-cta { align-self: stretch; }
   .cg-reads { grid-template-columns: minmax(0, 1fr); }
   .cg-bento { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 210px; }
