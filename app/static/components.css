@@ -1053,3 +1053,20 @@ body.replay-theatre-open{overflow:hidden}
 .scout-table thead th{overflow-wrap:normal}
 .scout-table thead th:first-child{width:38%}
 .scout-table thead th{color:var(--glass-text-faint);font-size:13px;border-top:0}
+
+/* Upload: the box people stopped at, made inviting (owner's funnel, 2026-11-29). */
+.ux-setup .file-button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.file-button .file-button-icon{display:grid;place-items:center;width:56px;height:56px;margin-bottom:6px;border-radius:50%;background:var(--wiq-a);box-shadow:0 12px 28px -12px rgba(90,160,255,.8)}
+.file-button .file-button-icon svg{width:26px;height:26px;fill:none;stroke:var(--wiq-ink-on-bright);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.file-button.uploaded .file-button-icon{background:var(--wiq-success)}
+.ux-setup .file-button.is-dragover{border-style:solid!important;border-color:var(--wiq-a)!important;background:rgba(90,160,255,.12)!important}
+.upload-reassure{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.upload-reassure li{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);font-size:13px;font-weight:600;color:var(--glass-text-soft)}
+.upload-reassure li::before{content:"\2713";color:var(--wiq-a);font-weight:800}
+.upload-no-video{margin:12px 0 0;text-align:center;font-size:14px;line-height:1.5;color:var(--glass-text-soft)}
+.upload-no-video b{color:var(--wiq-text)}
+@media (prefers-reduced-motion:no-preference){
+.file-button .file-button-icon{animation:upload-bob 2.4s ease-in-out infinite}
+.file-button:hover .file-button-icon{animation-play-state:paused;transform:translateY(-3px)}
+}
+@keyframes upload-bob{50%{transform:translateY(-4px)}}

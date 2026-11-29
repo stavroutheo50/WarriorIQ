@@ -31,3 +31,16 @@ def test_the_scorer_head_plays_the_ringside_clip_and_credits_it():
     assert 'class="ringside-head-clip" data-home-clip' in page and "/static/home.js" in page
     # Men since 2026-11-10 (owner): Mixkit 40967, not the CC BY women's bout.
     assert "Mixkit" in page and "Jorina" not in page
+
+
+def test_the_upload_box_invites_a_video_and_takes_a_dropped_one():
+    # Owner's funnel, 2026-11-29: 4 of 10 new accounts stopped before choosing a video.
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "app" / "templates"
+    setup = (root / "analyze.html").read_text(encoding="utf-8")
+    assert 'class="file-button-icon"' in setup and 'class="upload-reassure"' in setup
+    assert "No fight video yet?" in setup and "Solo session" in setup
+    assert "fileButton.addEventListener('drop'" in setup and "videoInput.dispatchEvent(new Event('change'" in setup
+    picker = (root / "sports.html").read_text(encoding="utf-8")
+    assert "'kickboxing': 'track-kickboxing'" in picker and "'mma': 'track-mma'" in picker
