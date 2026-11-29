@@ -147,6 +147,7 @@ from core.camp import (
     DAILY_COUNTED_SESSIONS, IMPROVED_POINTS, MISSION_DONE_POINTS, REDEEM_COST, REDEEM_PER_MONTH,
     SESSION_POINTS, camp_standing,
     fight_camp_missions, mission_board, mission_result, missions_from_report, next_step, paid_sessions_on,
+    recurring_faults,
     points_history,
 )
 from core.training_check import check_training_video
@@ -9301,6 +9302,8 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
     newest_first = [{"job_id": r["job_id"], "created_at": r.get("created_at"), "report": r["report"],
                      "fighter": _camp_fighter(r["report"], default_fighter)} for r in reversed(records)]
     camp = fight_camp_missions(newest_first, assignments)
+    # Faults named in two or more of the last five fights (core/camp.py).
+    recurring = recurring_faults(newest_first)
     # The big award: a fight after the mission was taken shows its number
     # moved. Checked here, where the fights are already loaded; award_points
     # gives it once however often the page is opened.
@@ -9332,6 +9335,7 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
             "other_fighter_fights": other_fights,
             "assignments": assignments,
             "camp": camp,
+            "recurring": recurring,
             "standing": camp_standing(points, sessions, today),
             # The last 30, 60 and 90 days (app/progress_periods.py).
             "periods": period_summary(progress.get("points") or [], sessions),
