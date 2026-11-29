@@ -12,6 +12,7 @@ seen on the admin page without a special test run. Read-only.
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from pathlib import Path
 
@@ -55,7 +56,11 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         report_tracking = report.get("tracking") or {}
         runs.append({"stages": stages, "video": video, "total": total, "compute": performance.get("gpu"),
                      "per_frame": performance.get("frame_pass_breakdown_per_frame") or {},
-                     "backtrack": ((report_tracking.get("backtrack") or {}).get("time_split") or {})})
+                     "backtrack": ((report_tracking.get("backtrack") or {}).get("time_split") or {}),
+                     # Which pose model ran (a TensorRT .engine or the .pt
+                     # checkpoint) and at what size: the frame pass's main cost.
+                     "model": re.split(r"[\\/]", str(performance.get("pose_model") or ""))[-1],
+                     "imgsz": performance.get("final_imgsz")})
     if not runs:
         return {"runs": 0, "stages": []}
     total = statistics.median(run["total"] for run in runs)
@@ -82,6 +87,12 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         "frame_steps_ms": medians("per_frame", 1000.0),
         "backtrack_steps_s": medians("backtrack", 1.0),
         "compute": sorted({str(run["compute"]) for run in runs if run["compute"]}),
+        "models": [{"name": name, "runs": sum(1 for run in runs if run["model"] == name),
+                    "engine": name.endswith(".engine")}
+                   for name in sorted({run["model"] for run in runs if run["model"]})],
+        "median_imgsz": (round(statistics.median(int(run["imgsz"]) for run in runs
+                                                 if isinstance(run["imgsz"], (int, float))))
+                         if any(isinstance(run["imgsz"], (int, float)) for run in runs) else None),
         "runs": len(runs),
         "median_video_seconds": round(statistics.median(run["video"] for run in runs), 1),
         "median_analysis_seconds": round(total, 1),
