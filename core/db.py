@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import atexit
 import collections
+import hmac
 import json
 import logging
 import os
@@ -586,6 +587,14 @@ def _init_db_schema() -> None:
             # Nullable on purpose: every fight analysed before the roster
             # existed has no owner, and guessing one would be inventing data.
             con.execute("ALTER TABLE fights ADD COLUMN fighter_id INTEGER")
+        # The 6-digit confirmation code beside the link (2026-11-29): its keyed
+        # hash, and how many wrong tries it has had. Nullable, so a link sent
+        # before this works exactly as before.
+        verification_columns = {row[1] for row in con.execute("PRAGMA table_info(email_verification_tokens)").fetchall()}
+        if "code_hash" not in verification_columns:
+            con.execute("ALTER TABLE email_verification_tokens ADD COLUMN code_hash TEXT")
+        if "code_attempts" not in verification_columns:
+            con.execute("ALTER TABLE email_verification_tokens ADD COLUMN code_attempts INTEGER NOT NULL DEFAULT 0")
         account_columns = {row[1] for row in con.execute("PRAGMA table_info(accounts)").fetchall()}
         if "plan_override" not in account_columns:
             con.execute("ALTER TABLE accounts ADD COLUMN plan_override TEXT")
@@ -1676,7 +1685,8 @@ def consume_password_reset_token(token_hash: str) -> int | None:
         return int(row["account_id"])
 
 
-def save_email_verification_token(account_id: int, token_hash: str, expires_at: str) -> None:
+def save_email_verification_token(account_id: int, token_hash: str, expires_at: str,
+                                  code_hash: str | None = None) -> None:
     init_db()
     now = datetime.now(timezone.utc).isoformat()
     with connection() as con:
@@ -1685,8 +1695,8 @@ def save_email_verification_token(account_id: int, token_hash: str, expires_at: 
             (int(account_id), now),
         )
         con.execute(
-            "INSERT INTO email_verification_tokens(account_id,token_hash,created_at,expires_at) VALUES(?,?,?,?)",
-            (int(account_id), token_hash, now, expires_at),
+            "INSERT INTO email_verification_tokens(account_id,token_hash,created_at,expires_at,code_hash) VALUES(?,?,?,?,?)",
+            (int(account_id), token_hash, now, expires_at, code_hash),
         )
 
 
@@ -1704,6 +1714,48 @@ def consume_email_verification_token(token_hash: str) -> int | None:
         con.execute("UPDATE email_verification_tokens SET used_at=? WHERE id=?", (now, int(row["id"])))
         con.execute("UPDATE accounts SET email_verified_at=? WHERE id=?", (now, int(row["account_id"])))
         return int(row["account_id"])
+
+
+CODE_ATTEMPTS = 5
+
+
+def check_email_verification_code(account_id: int, code_hash: str) -> str:
+    """Confirm an account's email by its 6-digit code: "ok", "wrong", "locked" or "none".
+
+    Only the account's own newest code is compared, so codes never collide
+    between accounts; after CODE_ATTEMPTS wrong tries it stops working and a
+    new one has to be sent (rate-limited where it is sent).
+    """
+    init_db()
+    now = datetime.now(timezone.utc).isoformat()
+    with connection() as con:
+        row = con.execute(
+            """SELECT id,code_hash,code_attempts FROM email_verification_tokens
+               WHERE account_id=? AND used_at IS NULL AND expires_at>? AND code_hash IS NOT NULL
+               ORDER BY id DESC LIMIT 1""",
+            (int(account_id), now),
+        ).fetchone()
+        if not row:
+            return "none"
+        if int(row["code_attempts"]) >= CODE_ATTEMPTS:
+            return "locked"
+        if not hmac.compare_digest(str(row["code_hash"]), str(code_hash)):
+            con.execute("UPDATE email_verification_tokens SET code_attempts=code_attempts+1 WHERE id=?", (int(row["id"]),))
+            return "locked" if int(row["code_attempts"]) + 1 >= CODE_ATTEMPTS else "wrong"
+        con.execute("UPDATE email_verification_tokens SET used_at=? WHERE id=?", (now, int(row["id"])))
+        con.execute("UPDATE accounts SET email_verified_at=? WHERE id=?", (now, int(account_id)))
+        return "ok"
+
+
+def code_attempts_left(account_id: int) -> int:
+    init_db()
+    now = datetime.now(timezone.utc).isoformat()
+    with connection() as con:
+        row = con.execute(
+            """SELECT code_attempts FROM email_verification_tokens WHERE account_id=? AND used_at IS NULL
+               AND expires_at>? AND code_hash IS NOT NULL ORDER BY id DESC LIMIT 1""",
+            (int(account_id), now)).fetchone()
+    return max(0, CODE_ATTEMPTS - int(row["code_attempts"])) if row else 0
 
 
 def save_email_change_token(account_id: int, new_email: str, token_hash: str, expires_at: str) -> None:

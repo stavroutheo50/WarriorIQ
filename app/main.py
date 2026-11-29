@@ -71,7 +71,8 @@ from core.config import (
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
 from core.release_validation import assess_end_to_end_validation, end_to_end_metadata
-from core.db import new_account_ids_between, unverified_account_ids_between, update_weekly_email, weekly_email_account_ids
+from core.db import (check_email_verification_code, code_attempts_left, new_account_ids_between,
+                     unverified_account_ids_between, update_weekly_email, weekly_email_account_ids)
 from core.db import (
     HandleTaken, accept_follow, count_follows, follow_status,
     answer_org_invite, create_org_invite, create_organisation, end_org_membership, gym_athletes_for_coach,
@@ -3915,24 +3916,39 @@ def _send_verification_email(request: Request, account: dict) -> bool:
 
 
 def _send_verification_link(base: str, account: dict, *, reminder: bool = False) -> bool:
-    """A fresh 24-hour confirmation link; ``reminder`` for the next-day nudge (2026-11-29)."""
+    """A fresh 24-hour confirmation code and link; ``reminder`` for the next-day nudge.
+
+    Owner, 2026-11-29: people did not know an email was coming or what to do
+    with it. A 6-digit code, typed on the page that is already open, is what
+    most apps ask for; it is in the subject line, so the phone's notification
+    shows it. The link stays, for the email opened on another device.
+    """
     token = session_token()
+    code = f"{secrets.randbelow(10 ** 6):06d}"
     expires = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
-    save_email_verification_token(int(account["id"]), token_digest(token), expires)
+    save_email_verification_token(int(account["id"]), token_digest(token), expires,
+                                  code_hash=_verification_code_hash(int(account["id"]), code))
     verify_url = f"{base.rstrip('/')}/verify-email/{token}"
     if reminder:
-        subject = "One step left: confirm your WarriorIQ email"
+        subject = f"{code} is your WarriorIQ code - one step left"
         body = ("Your WarriorIQ account is not confirmed yet. Until it is, WarriorIQ cannot email you when "
-                "your fight report is ready.\n\nConfirm it within 24 hours:\n\n"
-                f"{verify_url}\n\nIf you did not create this account, ignore this message.")
+                f"your fight report is ready.\n\nYour code: {code}\n\nEnter it on WarriorIQ, or open this "
+                f"link:\n\n{verify_url}\n\nBoth work for 24 hours. If you did not create this account, ignore this message.")
     else:
-        subject = "Verify your WarriorIQ email"
-        body = (f"Verify your private WarriorIQ workspace within 24 hours:\n\n{verify_url}\n\n"
-                "If you did not create this account, ignore this message.")
+        subject = f"{code} is your WarriorIQ code"
+        body = (f"Your WarriorIQ code: {code}\n\nType it on the WarriorIQ page that is open on your screen. "
+                f"On another device? Open this link instead:\n\n{verify_url}\n\n"
+                "Both work for 24 hours. If you did not create this account, ignore this message.")
     try:
         return send_transactional_email(account["email"], subject, body)
     except Exception:
         return False
+
+
+def _verification_code_hash(account_id: int, code: str) -> str:
+    """Keyed, per account: six digits alone are too few to store as a plain hash."""
+    return hmac.new(_session_secret().encode("utf-8"), f"verify:{int(account_id)}:{code}".encode("utf-8"),
+                    "sha256").hexdigest()
 
 
 VERIFY_REMINDER_EVENT = "email_verification_reminder_sent"
@@ -4146,7 +4162,13 @@ def signup(
         )
     else:
         mark_email_verified(int(account["id"]))
-    response = RedirectResponse(_safe_next(next_path), status_code=303)
+    # Straight to the code page (owner, 2026-11-29), which can be skipped, so
+    # nobody is held back as on 2026-11-22; with no confirmation required,
+    # straight on as before.
+    destination = _safe_next(next_path)
+    if SETTINGS.require_email_verification:
+        destination = f"/verify-email/code?next={quote(destination, safe='')}"
+    response = RedirectResponse(destination, status_code=303)
     response.set_cookie(
         SESSION_COOKIE, issue_session(int(account["id"]), device_label=_device_label(request)), max_age=60 * 60 * 24 * 30,
         httponly=True, samesite="lax", secure=_request_is_secure(request),
@@ -4364,6 +4386,73 @@ def _verify_email_response(request: Request, message: str = "", error: str = "",
                  "waiting": bool(_waiting_row(request, "verify"))},
         status_code=status_code,
     )
+
+
+def _after_code(next_path: str) -> str:
+    """Where a confirmed new account goes: on to analyse, with the first-analysis tour."""
+    destination = _safe_next(next_path or "/analyze")
+    if destination.split("?", 1)[0].startswith("/analyze"):
+        destination += ("&" if "?" in destination else "?") + "welcome=1"
+    return destination
+
+
+def _code_page(request: Request, account: dict, next_path: str, *, error: str = "", message: str = "",
+               status_code: int = 200):
+    return templates.TemplateResponse(request=request, name="verify_code.html", status_code=status_code, context={
+        "request": request, "masked_email": _masked_email(str(account.get("email") or "")),
+        "next_path": _safe_next(next_path or "/analyze"), "error": error, "message": message,
+        "attempts_left": code_attempts_left(int(account["id"]))})
+
+
+@app.get("/verify-email/code", response_class=HTMLResponse)
+def verify_code_page(request: Request, next: str = "/analyze"):
+    """Type the 6-digit code from the email (owner, 2026-11-29)."""
+    account = _account(request)
+    if account is None:
+        return RedirectResponse(f"/login?next={quote('/verify-email/code', safe='')}", status_code=303)
+    if account.get("email_verified_at"):
+        return RedirectResponse(_safe_next(next or "/analyze"), status_code=303)
+    return _code_page(request, account, next)
+
+
+@app.post("/verify-email/code", response_class=HTMLResponse, dependencies=[Depends(require_csrf)])
+def verify_code_submit(request: Request, code: str = Form(""), next: str = Form("/analyze")):
+    _enforce_rate_limit(request, "verify-code", 20, 600)
+    account = _account(request)
+    if account is None:
+        return RedirectResponse("/login", status_code=303)
+    if account.get("email_verified_at"):
+        return RedirectResponse(_after_code(next), status_code=303)
+    digits = "".join(ch for ch in code if ch.isdigit())
+    if len(digits) != 6:
+        return _code_page(request, account, next, error="Enter the 6 digits from the email.", status_code=400)
+    outcome = check_email_verification_code(int(account["id"]), _verification_code_hash(int(account["id"]), digits))
+    if outcome == "ok":
+        record_security_event("email_verified", account_id=int(account["id"]), metadata={"via": "code"})
+        finish_auth_waits(int(account["id"]), "verify")
+        return RedirectResponse(_after_code(next), status_code=303)
+    if outcome == "wrong":
+        left = code_attempts_left(int(account["id"]))
+        return _code_page(request, account, next, status_code=400,
+                          error=f"That code is not right. {left} tr{'y' if left == 1 else 'ies'} left.")
+    return _code_page(request, account, next, status_code=400,
+                      error=("Too many wrong tries for that code. Send a new one below." if outcome == "locked" else
+                             "That code has expired. Send a new one below."))
+
+
+@app.post("/verify-email/code/resend", response_class=HTMLResponse, dependencies=[Depends(require_csrf)])
+def verify_code_resend(request: Request, next: str = Form("/analyze")):
+    _enforce_rate_limit(request, "email-verification", 5, 3600)
+    account = _account(request)
+    if account is None:
+        return RedirectResponse("/login", status_code=303)
+    if account.get("email_verified_at"):
+        return RedirectResponse(_after_code(next), status_code=303)
+    delivered = _send_verification_email(request, account)
+    record_security_event("email_verification_resent", account_id=int(account["id"]),
+                          metadata={"email_delivery": "sent" if delivered else "unavailable", "via": "code_page"})
+    return _code_page(request, account, next,
+                      message="A new code is on its way. Use the newest email: it replaces the old code.")
 
 
 @app.get("/verify-email/{token}")

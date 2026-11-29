@@ -10,6 +10,7 @@ itself), still heading there.
 from __future__ import annotations
 
 import re
+from urllib.parse import quote
 import uuid
 from unittest.mock import patch
 
@@ -36,13 +37,15 @@ def _link(body: str, path: str) -> str:
 
 
 def _sign_up(pc: BrowserClient, email: str, next_path: str = "/history") -> str:
-    """Sign up with confirmation required. Since 2026-11-22 the browser goes
-    straight on, signed in; the confirmation link is still sent."""
+    """Sign up with confirmation required. Since 2026-11-22 the browser is
+    signed in at once; since 2026-11-29 it is shown the 6-digit code page
+    first (which can be skipped), and the link is still sent with the code."""
     sent = []
     with patch.object(web, "send_transactional_email", lambda to, subject, body: sent.append(body) or True):
         response = pc.post("/signup", data={"email": email, "next_path": next_path, **SIGNUP},
                            follow_redirects=False)
-    assert response.status_code == 303 and response.headers["location"] == next_path
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/verify-email/code?next={quote(next_path, safe='')}"
     assert web.SESSION_COOKIE in response.headers.get("set-cookie", "")
     return _link(sent[0], "verify-email")
 
@@ -56,7 +59,7 @@ def test_signing_up_goes_straight_on_and_the_link_confirms_later(verification_on
     link = _sign_up(pc, email)
     assert pc.get("/analyze", follow_redirects=False).status_code == 200
     page = pc.get("/history").text
-    assert "confirm-email-banner" in page and email in page and 'action="/verify-email"' in page
+    assert "confirm-email-banner" in page and email in page and 'href="/verify-email/code?next=' in page
     done = phone.get(link)
     assert done.status_code == 200 and "Your email is confirmed." in done.text
     assert web.SESSION_COOKIE not in phone.cookies                 # the phone is not signed in by this
