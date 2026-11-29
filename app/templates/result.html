@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block head %}<link rel="stylesheet" href="/static/components.css?v={{asset_version}}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/components.css?v={{asset_version}}"><link rel="stylesheet" href="/static/report-corner.css?v={{asset_version}}">{% endblock %}
 {% block title %}Fight Report · WarriorIQ{% endblock %}
 {% block content %}
 {#- What each side is called: the filed fighter's name for their side, from the
     roster, where the report used to say "Fighter A / Fighter B" while the
     library already showed the name (QA, 2026-10-04). app.main._fighter_names. -#}
 {% set names = names|default({'A': 'Fighter A', 'B': 'Fighter B'}, true) %}
-<a class="quiet-back" href="/history">Fight library</a>
+<a class="quiet-back report-back" href="/history"><span aria-hidden="true">&larr;</span> Fight library</a>
 {# Whether the one thing that blocks everything else went wrong. When identity
    fails there is no score, no per-fighter number and no scorecard - so calling
    the page "Analysis complete" and putting the one action that fixes it two
@@ -18,13 +18,36 @@
     fighters again cannot add footage. -#}
 {% set failure = 'no_fight' if numbers.state == 'no_fight' else ('camera' if identity_failed and camera_lost else ('identity' if identity_failed else ('not_a_fight' if numbers.state == 'movement_only' else none))) %}
 <div class="section-title result-hero" data-reveal>
-  <div><div class="eyebrow">{% if failure in ['no_fight', 'camera'] %}Needs different footage{% elif failure == 'identity' %}Needs one quick step{% elif failure == 'not_a_fight' %}Needs attention{% else %}Analysis complete{% endif %}</div>{#- The one page heading. "Your fight in numbers." further down was a second, larger h1 competing with this one. -#}<h1 class="result-title">Fight report</h1></div>
+  <div><div class="eyebrow">{% if failure in ['no_fight', 'camera'] %}Needs different footage{% elif failure == 'identity' %}Needs one quick step{% elif failure == 'not_a_fight' %}Needs attention{% else %}Analysis complete{% endif %}</div>{#- The one page heading. "Your fight in numbers." further down was a second, larger h1 competing with this one. -#}<h1 class="result-title">Fight report</h1>{#- Who fought, in their corners' colours, and under which rules (2026-11-29: the report's header, as big as the home page's). -#}{% set hero_a = 'red' if corners and corners.A and 'Red' in corners.A else 'blue' %}<p class="result-matchup"><span class="rm-{{ hero_a }}">{{ names.A }}</span><i>vs</i><span class="rm-{{ 'blue' if hero_a == 'red' else 'red' }}">{{ names.B }}</span></p>{% if report.scorecard and report.scorecard.ruleset_label %}<p class="result-chips"><span>{{ report.scorecard.ruleset_label }}</span>{% if fight_format %}<span>{{ fight_format.label }}</span>{% endif %}</p>{% endif %}</div>
   <div class="selection-tools">{% if failure == 'identity' %}<a class="btn" href="/select/{{job_id}}" data-motion-primary>Show me who is who</a>{% endif %}{#- The skeleton replay was one link at the very bottom of the report. Up here,
     with the coaching moments it opens on (core.report.coaching_moments). -#}{% if not identity_failed %}<a class="btn secondary" href="/replay/{{job_id}}{% if moment_count %}#moments{% endif %}">Watch with skeleton{% if moment_count %} · {{moment_count}} key moment{{'' if moment_count == 1 else 's'}}{% endif %}</a>{% endif %}{% if share_card %}<button class="btn" type="button" data-share-card-open>Share</button>{% else %}{#- A real button, shown disabled, with the reason one tap away. It
     was a <details> summary styled as a button, so it looked live, behaved
     unlike every other control and said nothing to a screen reader about
     being unavailable. -#}<button class="btn secondary" type="button" aria-disabled="true" aria-expanded="false" aria-controls="shareUnavailableReason" data-reveal-reason>Share</button>{% endif %}{% if can_share %}<form action="/share/{{job_id}}" method="post"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button class="btn secondary" type="submit">Create 7-day coach link</button></form>{% if sharing and sharing.links %}<form action="/shares/{{job_id}}/revoke" method="post" data-confirm="Revoke {{sharing.links|length}} coach link{{'' if sharing.links|length == 1 else 's'}}? {{'Any link' if sharing.links|length == 1 else 'Every link'}} already sent to a coach stops working immediately and cannot be restored. Creating a new link gives a new address, which you would have to send again."><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button class="btn secondary" type="submit">Revoke {{sharing.links|length}} link{{'' if sharing.links|length == 1 else 's'}}</button></form>{% endif %}{% endif %}</div>
 </div>
+{#- Jump bar (2026-11-29): straight to each part of a long report. Links to
+    parts this report does not have are taken out by the script below. -#}
+<nav class="report-jump" aria-label="Jump to a part of the report" data-report-jump>
+  <a href="#fix-first">Fix this first</a><a href="#did-well">Did well</a><a href="#statSheet">Fight stats</a><a href="#scout">Scout</a><a href="#quickCheck">Quick check</a><a href="#reportAll">All the details</a>{% if not identity_failed %}<a href="/replay/{{job_id}}">Replay</a>{% endif %}
+</nav>
+<script nonce="{{ request.state.csp_nonce }}">
+document.addEventListener("DOMContentLoaded", function () {
+  var bar = document.querySelector("[data-report-jump]");
+  if (!bar) return;
+  bar.querySelectorAll('a[href^="#"]').forEach(function (link) {
+    if (!document.getElementById(link.getAttribute("href").slice(1))) link.remove();
+  });
+  var all = document.getElementById("reportAll");
+  bar.addEventListener("click", function (event) {
+    var link = event.target.closest('a[href^="#"]');
+    if (!link) return;
+    var target = document.getElementById(link.getAttribute("href").slice(1));
+    var fold = target && target.closest("details");
+    if (fold && !fold.open) fold.open = true;   // a part inside "All the details" opens it first
+  });
+  if (bar.querySelectorAll("a").length < 2) bar.remove();
+});
+</script>
 {#- Check who is who (owner, 2026-11-13): fighters in the same kit were mixed
     up at crossings. The few crossings the analysis was least sure about are
     shown as the frame just after them, A and B boxed; the person taps which
