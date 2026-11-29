@@ -1,0 +1,59 @@
+/* ============================================================================
+   The fight report, with the home page's treatment (owner, 2026-11-29: "do the
+   report page next, same treatment"). Loaded on the report page only
+   (result.html {% block head %}). Presentation only: every name and number on
+   the page is the report's own.
+
+   - The header leads with who fought, big and in their corners' colours, and
+     the rules it was judged under; "Fight report" becomes its label.
+   - A jump bar under it stays in reach while scrolling a long report.
+   - "Not scored" no longer fills the face-off in huge grey letters.
+   ========================================================================= */
+
+.report-back { margin: 0 0 4px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--glass-text-soft); text-decoration: none; }
+.report-back:hover { color: var(--wiq-text); }
+
+/* Header: the match-up is the headline. */
+body main .result-hero { align-items: flex-end; margin-top: 8px !important; padding-top: 0; }
+/* "Analysis complete · Fight report" on one line: the state, then what the page is. */
+body main .result-hero > div:first-child > .eyebrow { display: inline-flex; margin: 0; }
+body main .result-hero > div:first-child > .eyebrow::after { content: "\00b7"; margin-left: 10px; color: var(--glass-text-faint); }
+body main .result-hero h1.result-title { display: inline; margin: 0 0 0 10px !important; font-size: 14px !important; line-height: 1.2 !important;
+  font-weight: 700 !important; letter-spacing: .14em !important; text-transform: uppercase; color: var(--glass-text-soft); font-family: inherit; }
+.result-matchup { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 6px 0 0;
+  font-family: var(--wiq-display); font-weight: 800; font-size: clamp(32px, 4.6vw, 64px); line-height: 1.02; letter-spacing: -.045em; }
+.result-matchup span { overflow-wrap: anywhere; }
+.result-matchup i { font-style: normal; font-size: .42em; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--glass-text-faint); }
+.result-matchup .rm-blue { color: var(--wiq-a); } .result-matchup .rm-red { color: var(--wiq-b); }
+.result-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+.result-chips span { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--wiq-line-soft); background: var(--wiq-field-bg); font-size: 13px; font-weight: 600; color: var(--glass-text-soft); }
+
+/* Jump bar: stays under the site's header while the report scrolls. */
+.report-jump { position: sticky; top: 84px; z-index: 20; display: flex; gap: 6px; margin: 18px 0 22px; padding: 6px; overflow-x: auto;
+  border-radius: 999px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(10, 15, 24, .72);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); scrollbar-width: none; }
+.report-jump::-webkit-scrollbar { display: none; }
+.report-jump a { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 999px;
+  font-size: 14px; font-weight: 600; color: var(--glass-text-soft); text-decoration: none; white-space: nowrap; }
+.report-jump a:hover, .report-jump a:focus-visible { background: rgba(255, 255, 255, .08); color: var(--wiq-text); }
+.report-jump a:last-child { margin-left: auto; background: var(--wiq-a); color: var(--wiq-ink-on-bright); }
+[data-page="result"] [id] { scroll-margin-top: 150px; }
+
+/* "Not scored" says it once, at a reasonable size. */
+.rx-faceoff .result-scoreline strong.score-muted,
+.result-score-top .result-scoreline strong.score-muted { font-size: clamp(24px, 3vw, 34px) !important; }
+
+@media (max-width: 700px) {
+  .report-jump { top: 72px; margin: 12px -4px 18px; }
+  .report-jump a { min-height: 36px; padding: 0 12px; font-size: 13px; }
+  body main .result-hero { align-items: flex-start; }
+  body main .result-hero .selection-tools { justify-content: flex-start; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .result-matchup span { animation: rc-rise .8s cubic-bezier(.16, 1, .3, 1) both; }
+  .result-matchup span:last-child { animation-delay: .12s; }
+  .result-matchup i { animation: rc-rise .8s cubic-bezier(.16, 1, .3, 1) .06s both; }
+  .report-jump a { transition: background-color .2s ease, color .2s ease; }
+}
+@keyframes rc-rise { from { opacity: 0; transform: translateY(14px); } }
