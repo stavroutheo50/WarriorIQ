@@ -1144,6 +1144,39 @@ class AccountAndProductIntegrationTests(unittest.TestCase):
         self.assertIn("No person was found", response.json()["detail"])
         submit.assert_not_called()
 
+    def test_a_refused_box_can_be_started_anyway_when_someone_is_there(self):
+        """Admin funnel, 2026-11-29: a solo trainee was refused and gave up."""
+        self._selection_job("anyway1")
+        with patch.object(webapp, "detect_people_in_frame", return_value=[]), \
+                patch.object(webapp.executor, "submit") as submit:
+            refused = self.client.post("/api/start/anyway1", json={
+                "fighter_a_box": [80, 40, 250, 340], "solo": True})
+            self.assertEqual(refused.status_code, 400)
+            self.assertTrue(refused.json()["start_anyway"])
+            submit.assert_not_called()
+            started = self.client.post("/api/start/anyway1", json={
+                "fighter_a_box": [80, 40, 250, 340], "solo": True, "confirm_person_in_box": True})
+        self.assertEqual(started.status_code, 200, started.text)
+        submit.assert_called_once()
+
+        self._selection_job("anyway2")
+        boxes = {"fighter_a_box": [80, 40, 250, 340], "fighter_b_box": [390, 40, 560, 340],
+                 "focus_fighter": "A"}
+        with patch.object(webapp, "detect_people_in_frame", return_value=[]), \
+                patch.object(webapp.executor, "submit") as submit:
+            refused = self.client.post("/api/start/anyway2", json=boxes)
+            self.assertEqual(refused.status_code, 400)
+            self.assertTrue(refused.json()["start_anyway"])
+            started = self.client.post("/api/start/anyway2", json={**boxes, "confirm_person_in_box": True})
+        self.assertEqual(started.status_code, 200, started.text)
+        submit.assert_called_once()
+
+    def test_the_select_page_offers_start_anyway(self):
+        page = (Path(webapp.__file__).parent / "templates" / "select.html").read_text(encoding="utf-8")
+        self.assertIn("data.start_anyway", page)
+        self.assertIn("confirm_person_in_box:confirmPerson", page)
+        self.assertIn("startAnalysis(true)", page)
+
     def test_two_fighters_still_need_two_boxes(self):
         self._selection_job("solo3")
         response = self.client.post("/api/start/solo3", json={"fighter_a_box": [80, 40, 250, 340]})

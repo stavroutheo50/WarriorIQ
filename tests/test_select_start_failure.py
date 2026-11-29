@@ -13,7 +13,7 @@ PAGE = (Path(__file__).resolve().parents[1] / "app" / "templates" / "select.html
 
 
 def test_the_failure_branch_refreshes_the_start_reason():
-    start = PAGE.index("async function startAnalysis(){")
+    start = PAGE.index("async function startAnalysis(")
     body = PAGE[start:PAGE.index("\n", start)]
     failure = re.sub(r"/\*.*?\*/", "", body[body.index("catch(error){"):])
     assert failure.index("starting=false") < failure.index("startReason.textContent=startReasonText(")

@@ -919,6 +919,12 @@ class StartPayload(BaseModel):
     # the video. Either may be left out; None keeps what the upload asked for.
     trim_start_seconds: float | None = None
     trim_end_seconds: float | None = None
+    # Sent only after a "No person was found inside the box" refusal, when the
+    # person says someone really is there (admin funnel, 2026-11-29: a solo
+    # trainee was refused and gave up). The light detector misses people in a
+    # dark gym or bent over a bag; the analysis's own seed check still stops a
+    # box with nobody in it, and the report says so. Older clients never send it.
+    confirm_person_in_box: bool = False
 
 
 class PairCheckPayload(BaseModel):
@@ -6595,7 +6601,8 @@ def start(request: Request, job_id: str, payload: StartPayload):
                                            selection_frame)
     job = _apply_trim(job_id, job, payload.trim_start_seconds, payload.trim_end_seconds)
     if payload.solo:
-        return _start_solo(request, job_id, job, fighter_a_box, video_width, video_height, capacity)
+        return _start_solo(request, job_id, job, fighter_a_box, video_width, video_height, capacity,
+                           confirm_person_in_box=payload.confirm_person_in_box)
     if payload.fighter_b_box is None:
         raise HTTPException(400, "Draw a box around Fighter B too, or choose a solo session for a video of one person.")
     fighter_b_box = _validated_fighter_box(payload.fighter_b_box, video_width, video_height, "Fighter B",
@@ -6614,11 +6621,13 @@ def start(request: Request, job_id: str, payload: StartPayload):
     chosen_frame = cv2.imread(str(OUTPUTS / job_id / "selection.jpg"))
     empty = _boxes_without_a_person(
         chosen_frame, {"Fighter A": fighter_a_box, "Fighter B": fighter_b_box}, video_width, video_height)
-    if empty:
-        raise HTTPException(400, (
+    if empty and payload.confirm_person_in_box:
+        LOGGER.info("selection_person_check_overridden job=%s boxes=%s", job_id, ",".join(empty))
+    elif empty:
+        return _no_person_refusal(
             f"No person was found inside the {' or the '.join(empty)} box. Draw each box around a "
             "fighter's whole body - WarriorIQ cannot follow a punch bag, a title card or an empty "
-            "part of the frame. If the fighters are hard to see here, pick a clearer moment."))
+            "part of the frame. If the fighters are hard to see here, pick a clearer moment.")
     kit = kit_similarity(chosen_frame, fighter_a_box, fighter_b_box)
     alike = None if kit is None else kit["similarity"]
     # Warned, never refused. Most footage is not shot for us, and a user with a
@@ -6715,15 +6724,29 @@ def _apply_trim(job_id: str, job: dict, start: float | None, end: float | None) 
     return {**job, **patch}
 
 
+def _no_person_refusal(message: str) -> JSONResponse:
+    """The box-has-nobody refusal, with the way past it when the detector is wrong.
+
+    ``start_anyway`` tells the select page to offer "Start anyway", which
+    resends with ``confirm_person_in_box``. A plain 400 with ``detail``, so a
+    client that does not know the flag still shows the message as before.
+    """
+    return JSONResponse({"detail": message, "start_anyway": True}, status_code=400)
+
+
 def _start_solo(request: Request, job_id: str, job: dict, fighter_a_box: list[float],
-                video_width: float, video_height: float, capacity: dict):
+                video_width: float, video_height: float, capacity: dict,
+                confirm_person_in_box: bool = False):
     """Queue a solo session: one person, movement and guard only, no scoring."""
     chosen_frame = cv2.imread(str(OUTPUTS / job_id / "selection.jpg"))
     if _boxes_without_a_person(chosen_frame, {"person": fighter_a_box}, video_width, video_height):
-        raise HTTPException(400, (
-            "No person was found inside the box. Draw it around the whole body of the person "
-            "training - WarriorIQ cannot follow a punch bag, a title card or an empty part of "
-            "the frame."))
+        if confirm_person_in_box:
+            LOGGER.info("selection_person_check_overridden job=%s boxes=person", job_id)
+        else:
+            return _no_person_refusal(
+                "No person was found inside the box. Draw it around the whole body of the person "
+                "training - WarriorIQ cannot follow a punch bag, a title card or an empty part of "
+                "the frame.")
     _save_fighter_portrait(job_id, "A", fighter_a_box)
     req = _analysis_request(job_id, {**job, "solo": True}, fighter_a_box, [], "A")
     if job.get("account_id") and not job.get("usage_reserved"):
