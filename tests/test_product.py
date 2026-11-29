@@ -1026,12 +1026,12 @@ class AccountAndProductIntegrationTests(unittest.TestCase):
         })
         try:
             invalid = self.client.post(f"/api/start/{job_id}", json={
-                "fighter_a_box": [-20, 30, 180, 330],
+                "fighter_a_box": [-300, 30, 100, 330],   # mostly outside: a slight overhang is trimmed now
                 "fighter_b_box": [390, 30, 560, 330],
                 "focus_fighter": "A",
             })
             self.assertEqual(invalid.status_code, 400)
-            self.assertIn("inside the video frame", invalid.json()["detail"])
+            self.assertIn("outside the picture", invalid.json()["detail"])
 
             overlapping = self.client.post(f"/api/start/{job_id}", json={
                 "fighter_a_box": [80, 30, 300, 340],
