@@ -1,0 +1,14 @@
+{#- One of the home page's tracked frames at the size the screen needs
+    (Lighthouse, 2026-11-29: full 1280px JPEGs were sent into ~300px spaces,
+    ~470 KB too much on a phone). WebP at 640px and full size, chosen by the
+    browser from `sizes`; the original JPEG for browsers without WebP. Full
+    widths are the real ones: the boxing and MMA sources are smaller.
+    Import with context (asset_version). -#}
+{% set TRACKED_WIDTHS = {"hero-corners": (1280, 720), "track-kickboxing": (1280, 720), "track-muaythai": (1280, 720),
+                         "track-boxing": (960, 540), "track-mma": (700, 440)} %}
+{% macro tracked(name, alt, sizes, loading="lazy", priority=false) -%}
+{%- set dims = TRACKED_WIDTHS[name] -%}
+{#- The cache token joined once: a srcset holds two addresses. -#}
+{%- set token = "?v=" ~ asset_version -%}
+<picture><source type="image/webp" srcset="/static/home/{{ name }}-640.webp{{ token }} 640w, /static/home/{{ name }}-full.webp{{ token }} {{ dims[0] }}w" sizes="{{ sizes }}"><img src="/static/home/{{ name }}.jpg?v={{asset_version}}" width="{{ dims[0] }}" height="{{ dims[1] }}" alt="{{ alt }}"{% if priority %} fetchpriority="high"{% else %} loading="{{ loading }}"{% endif %} decoding="async"></picture>
+{%- endmacro %}

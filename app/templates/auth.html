@@ -2,6 +2,7 @@
 {% block title %}{% if mode == 'signup' %}Create account{% else %}Sign in{% endif %} · WarriorIQ{% endblock %}
 {% block description %}{% if mode == 'signup' %}Create a private WarriorIQ athlete workspace.{% else %}Sign in to your private WarriorIQ athlete workspace.{% endif %}{% endblock %}
 {% block content %}
+{% from "_picture.html" import tracked with context %}
 <section class="auth-layout" data-reveal>
   <div class="auth-copy">
     <div class="eyebrow">Private athlete workspace</div>
@@ -11,7 +12,7 @@
     {#- Show what the account is for (2026-11-29, as on the home page): a frame
         with WarriorIQ's real tracking on it. Wide screens only - on a phone
         the form comes first. -#}
-    <figure class="auth-shot"><img src="/static/home/hero-corners.jpg?v={{asset_version}}" width="1280" height="720" alt="Two kickboxers sparring, each with the skeleton WarriorIQ tracks drawn on" loading="lazy" decoding="async"><figcaption class="auth-shot-tag"><i></i>Both fighters tracked, every round</figcaption></figure>
+    <figure class="auth-shot">{{ tracked("hero-corners", "Two kickboxers sparring, each with the skeleton WarriorIQ tracks drawn on", "50vw") }}<figcaption class="auth-shot-tag"><i></i>Both fighters tracked, every round</figcaption></figure>
   </div>
   <section class="hero-card auth-card">
     <div class="eyebrow">{% if mode == 'signup' %}Create account{% else %}Sign in{% endif %}</div>

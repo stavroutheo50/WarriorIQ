@@ -247,7 +247,10 @@
 @keyframes cg-rotor { 0%, 20% { transform: none; } 25%, 45% { transform: translateY(-1.08em); } 50%, 70% { transform: translateY(-2.16em); } 75%, 95% { transform: translateY(-3.24em); } 100% { transform: translateY(-4.32em); } }
 @keyframes cg-float { 50% { transform: translateY(-8px); } }
 @keyframes cg-pulse { 50% { opacity: .35; } }
-@keyframes cg-phone-in { from { opacity: 0; transform: translateY(40px) rotate(2deg); } }
+/* Moves in without fading: an element that starts invisible is not "shown" to
+   the browser until it is opaque, which made the phone the page's late
+   Largest Contentful Paint (Lighthouse, 2026-11-29: 3.6 s on a phone). */
+@keyframes cg-phone-in { from { transform: translateY(40px) rotate(2deg); } }
 @keyframes cg-marquee { to { transform: translateX(-50%); } }
 @keyframes cg-rise { from { opacity: 0; transform: translateY(18px); } }
 @keyframes cg-pop { from { opacity: 0; transform: translateY(8px) scale(.96); } }

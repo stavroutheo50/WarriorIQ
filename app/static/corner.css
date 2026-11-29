@@ -129,3 +129,8 @@ main h2:not(.cg-h2) {
   font-size: 13px; font-weight: 600; }
 .auth-shot-tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--wiq-a); }
 @media (max-width: 900px) { .auth-shot { display: none; } }
+
+/* The tracked frames come as <picture> (templates/_picture.html, 2026-11-29);
+   the wrapper takes no box of its own, so every rule written for the <img>
+   lays it out exactly as before. */
+picture { display: contents; }
