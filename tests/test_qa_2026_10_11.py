@@ -814,18 +814,6 @@ def test_d9_settings_shows_the_acceptance_date_and_names_each_fight():
 
 # --- D10 ---------------------------------------------------------------------
 
-def test_d10_feed_finds_athletes_by_username():
-    created, client = _signed_in()
-    other = db.create_account(f"other-{uuid.uuid4().hex}@example.test", "not-a-login-hash")
-    handle = "qafind" + uuid.uuid4().hex[:5]
-    db.set_public_profile(int(other["profile_id"]), handle, "public", "", "")
-    page = client.get(f"/feed?q={handle[:8]}").text
-    assert f'href="/athlete/{handle}"' in page
-    assert client.get("/feed?q=%25").status_code == 200        # wildcards are not a search
-
-
-# --- D11 ---------------------------------------------------------------------
-
 def test_d11_precheck_warns_about_low_light_and_same_kit():
     from core.preflight_client import client_thresholds
     from core.quality_guardian import LOW_LIGHT_BRIGHTNESS

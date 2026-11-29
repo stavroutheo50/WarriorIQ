@@ -83,9 +83,10 @@ def test_the_account_menu_has_the_account_pages():
     page = client.get("/camp").text
     panel = page[page.index('class="profile-menu-panel"'):]
     panel = panel[:panel.index("</details>")]
-    for href in ("/profile", "/settings", "/settings/billing", "/feed", "/how-to-record-a-fight-for-analysis",
+    for href in ("/profile", "/settings", "/settings/billing", "/how-to-record-a-fight-for-analysis",
                  "/privacy"):
         assert f'href="{href}"' in panel, href
+    assert 'href="/feed"' not in panel             # the Feed was removed (owner, 2026-11-30)
     assert 'href="/history"' not in panel          # already in the bar
 
 

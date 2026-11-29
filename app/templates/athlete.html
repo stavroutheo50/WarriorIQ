@@ -16,8 +16,6 @@
         <span>@{{athlete.handle}}</span>
         {% if visible and athlete.gym %}<span>{{athlete.gym}}</span>{% endif %}
         {% if public_email %}<span class="athlete-email">{{public_email}}</span>{% endif %}
-        <span>{{counts.followers}} follower{{'' if counts.followers == 1 else 's'}}</span>
-        <span>{{counts.following}} following</span>
       </p>
       {% if visible and athlete.bio %}<p class="athlete-bio">{{athlete.bio}}</p>{% endif %}
     </div>
@@ -25,16 +23,6 @@
   <div class="athlete-actions">
     {% if is_owner %}
       <a class="btn secondary" href="/profile#public-profile">Edit profile</a>
-    {% elif can_follow %}
-      {% if follow == 'accepted' %}
-        <form action="/athlete/{{athlete.handle}}/unfollow" method="post"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button class="btn secondary" type="submit">Following · Unfollow</button></form>
-      {% elif follow == 'pending' %}
-        <form action="/athlete/{{athlete.handle}}/unfollow" method="post"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button class="btn secondary" type="submit">Requested · Cancel</button></form>
-      {% else %}
-        <form action="/athlete/{{athlete.handle}}/follow" method="post"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button class="btn" type="submit">{% if public %}Follow{% else %}Request to follow{% endif %}</button></form>
-      {% endif %}
-    {% elif not signed_in %}
-      <a class="btn" href="/login?next=/athlete/{{athlete.handle}}">Sign in to follow</a>
     {% endif %}
   </div>
 </header>

@@ -118,7 +118,7 @@ from core.features import is_on as feature_is_on
 from core.features import status as feature_status
 from core.payments import comparison_rows as plan_comparison, roster_capacity, PLANS, offered_plans, allowance_column, allowance_text, cancel_subscription_at_period_end, create_checkout, effective_plan_key, plan_for_key, subscription_change, verify_webhook
 from core.legal import LEGAL_DOCUMENTS, launch_readiness, resolve_document
-from core import feed, social, worker_alerts
+from core import social, worker_alerts
 from core.notifications import EmailNotSent, deliver_email, email_settings_problem, send_transactional_email
 from core.progress_insights import build_progress
 from core.progress_view import stage_view
@@ -8654,9 +8654,6 @@ def profile_page(request: Request, error: str = ""):
             "display_name": (_display_name(get_profile(profile_id), list_fights(profile_id))
                              if profile_id is not None else None),
             "minor": social.is_minor_account(_account(request)),
-            "follow_requests": list_follows(profile_id, direction="followers", status="pending") if profile_id is not None else [],
-            "followers": list_follows(profile_id, direction="followers") if profile_id is not None else [],
-            "following": list_follows(profile_id, direction="following") if profile_id is not None else [],
         },
     )
 
@@ -8705,7 +8702,9 @@ def athlete_page(request: Request, handle: str):
     viewer = _profile_id(request)
     if not social.is_discoverable(viewer_profile_id=viewer, profile=profile, minor=minor):
         raise HTTPException(404)
-    follow = follow_status(viewer, int(profile["id"])) if viewer is not None else None
+    # Following was removed (owner, 2026-11-30): it grants nothing any more,
+    # so a private profile is its owner's alone.
+    follow = None
     visible = social.can_view(viewer_profile_id=viewer, profile=profile, minor=minor, follow=follow)
     standing = None
     fights_analysed = 0
@@ -8729,7 +8728,7 @@ def athlete_page(request: Request, handle: str):
         context={
             "request": request, "athlete": profile, "visible": visible, "minor": minor,
             "is_owner": viewer is not None and int(viewer) == int(profile["id"]),
-            "follow": follow, "can_follow": social.can_follow(viewer_profile_id=viewer, profile=profile, minor=minor),
+            "follow": None, "can_follow": False,
             "signed_in": viewer is not None, "standing": standing, "fights_analysed": fights_analysed,
             "posts": posts,
             "counts": count_follows(int(profile["id"])),
@@ -8767,84 +8766,18 @@ def _athlete_search(viewer: int, query: str) -> list[dict]:
     return found
 
 
-@app.get("/feed", response_class=HTMLResponse)
-def feed_page(request: Request, q: str = ""):
-    """What the athletes this person follows have done, newest first.
-
-    Only accepted follows, and each athlete's page rules are applied again
-    here (core/social.py), so the feed never shows more than their profile
-    would: a profile made private keeps its approved followers, and a minor's
-    is shown to nobody.
-    """
-    viewer = _profile_id(request)
-    if viewer is None:
-        return RedirectResponse("/login?next=/feed", status_code=303)
-    items = []
-    following = list_follows(viewer, direction="following")
-    for person in following:
-        profile = get_profile(int(person["id"])) or {}
-        if not profile.get("handle"):
-            continue
-        minor = social.is_minor_account(get_account_by_profile(int(profile["id"])))
-        if not social.can_view(viewer_profile_id=viewer, profile=profile, minor=minor, follow="accepted"):
-            continue
-        who = {"name": profile.get("display_name") or profile["handle"], "handle": profile["handle"],
-               "photo": profile.get("photo_path")}
-        for share in list_profile_posts(int(profile["id"]), limit=FEED_POSTS_PER_ATHLETE):
-            card = _story_card(share["job_id"])
-            if card is not None:
-                items.append({"kind": "post", "at": share["on_profile_at"], "who": who, "sport": card["sport"],
-                              "url": f"/f/{share['token']}", "image": f"/f/{share['token']}/card.png"})
-        for item in feed.level_ups(list_points(int(profile["id"]))):
-            items.append({**item, "who": who})
-        for item in feed.streak_milestones(list_training_sessions(int(profile["id"]))):
-            items.append({**item, "who": who})
-    return templates.TemplateResponse(
-        request=request, name="feed.html",
-        context={"request": request, "items": feed.newest_first(items, FEED_ITEMS),
-                 "following_count": len(following),
-                 "query": q.strip()[:40],
-                 "search_results": _athlete_search(viewer, q),
-                 "own_handle": (get_profile(viewer) or {}).get("handle")},
-    )
+@app.get("/feed")
+def feed_page(request: Request):
+    """The Feed was removed (owner, 2026-11-30: nobody used following); old links go to Fight Camp."""
+    return RedirectResponse("/camp", status_code=301)
 
 
 @app.post("/athlete/{handle}/follow", dependencies=[Depends(require_csrf)])
-def follow_athlete(request: Request, handle: str):
-    viewer = _profile_id(request)
-    if viewer is None:
-        return RedirectResponse(f"/login?next=/athlete/{quote(handle)}", status_code=303)
-    _enforce_rate_limit(request, "follow", 60, 3600)
-    profile, minor = _social_target(handle)
-    if not social.can_follow(viewer_profile_id=viewer, profile=profile, minor=minor):
-        raise HTTPException(404)
-    request_follow(viewer, int(profile["id"]), accepted=social.effective_visibility(profile, minor) == "public")
-    return RedirectResponse(f"/athlete/{quote(profile['handle'])}", status_code=303)
-
-
 @app.post("/athlete/{handle}/unfollow", dependencies=[Depends(require_csrf)])
-def unfollow_athlete(request: Request, handle: str):
-    viewer = _profile_id(request)
-    if viewer is None:
-        return RedirectResponse("/login", status_code=303)
-    profile, _ = _social_target(handle)
-    remove_follow(viewer, int(profile["id"]))
-    return RedirectResponse(f"/athlete/{quote(profile['handle'])}", status_code=303)
-
-
 @app.post("/profile/followers/{follower_id}/{action}", dependencies=[Depends(require_csrf)])
-def answer_follower(request: Request, follower_id: int, action: str):
-    """Approve or decline a follow request, or remove an existing follower."""
-    owner = _profile_id(request)
-    if owner is None:
-        return RedirectResponse("/login?next=/profile", status_code=303)
-    if action == "approve":
-        accept_follow(follower_id, owner)
-    elif action in {"decline", "remove"}:
-        remove_follow(follower_id, owner)
-    else:
-        raise HTTPException(404)
-    return RedirectResponse("/profile#followers", status_code=303)
+def following_removed(request: Request):
+    """Following was removed (owner, 2026-11-30). Stored follows are kept, unused."""
+    raise HTTPException(404)
 
 
 @app.post("/athlete/{handle}/report", dependencies=[Depends(require_csrf)])
@@ -9376,7 +9309,7 @@ def profile_media(request: Request, name: str):
     viewer = _profile_id(request)
     if viewer is None or int(viewer) != profile_id:
         minor = social.is_minor_account(get_account_by_profile(profile_id))
-        follow = follow_status(viewer, profile_id) if viewer is not None else None
+        follow = None                      # following removed, 2026-11-30
         if not (social.is_discoverable(viewer_profile_id=viewer, profile=profile, minor=minor)
                 and social.can_view(viewer_profile_id=viewer, profile=profile, minor=minor, follow=follow)):
             raise HTTPException(404)

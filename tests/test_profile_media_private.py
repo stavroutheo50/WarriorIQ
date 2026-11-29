@@ -60,7 +60,7 @@ def test_a_public_profile_photo_is_served_to_anyone(media):
     assert "no-store" in answer.headers["cache-control"]
 
 
-def test_a_private_profile_photo_is_served_to_its_owner_and_accepted_followers_only(media):
+def test_a_private_profile_photo_is_served_to_its_owner_only(media):
     owner, stranger, follower = _account(), _account(), _account()
     url = _with_photo(media[0], owner, "/profile-media/", visibility="private")
     assert _client(owner).get(url).status_code == 200
@@ -69,7 +69,7 @@ def test_a_private_profile_photo_is_served_to_its_owner_and_accepted_followers_o
     db.request_follow(int(follower["profile_id"]), int(owner["profile_id"]), accepted=False)
     assert _client(follower).get(url).status_code == 404               # pending is not accepted
     db.accept_follow(int(follower["profile_id"]), int(owner["profile_id"]))
-    assert _client(follower).get(url).status_code == 200
+    assert _client(follower).get(url).status_code == 404               # following removed, 2026-11-30
 
 
 def test_a_minors_photo_is_never_served_to_anyone_else(media):
