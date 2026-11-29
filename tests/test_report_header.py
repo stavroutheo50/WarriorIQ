@@ -16,3 +16,13 @@ def test_the_jump_bar_drops_links_to_parts_the_report_does_not_have():
     for target in ("#fix-first", "#statSheet", "#scout", "#reportAll"):
         assert f'href="{target}"' in TEMPLATE
     assert "if (!document.getElementById(link.getAttribute(\"href\").slice(1))) link.remove();" in TEMPLATE
+
+
+def test_fight_camp_has_the_same_jump_bar_and_its_standing_in_the_header():
+    camp = (Path(__file__).resolve().parents[1] / "app" / "templates" / "camp.html").read_text(encoding="utf-8")
+    assert 'class="page-jump camp-jump"' in camp and "data-camp-jump" in camp
+    for target in ("#today", "#missions", "#recurring", "#progress"):
+        assert f'href="{target}"' in camp
+    assert 'class="camp-chips"' in camp and "standing.week_sessions" in camp and "camp-corner.css" in camp
+    shared = (Path(__file__).resolve().parents[1] / "app" / "static" / "corner.css").read_text(encoding="utf-8")
+    assert ".page-jump {" in shared

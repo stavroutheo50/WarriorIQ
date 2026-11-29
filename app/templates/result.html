@@ -27,7 +27,7 @@
 </div>
 {#- Jump bar (2026-11-29): straight to each part of a long report. Links to
     parts this report does not have are taken out by the script below. -#}
-<nav class="report-jump" aria-label="Jump to a part of the report" data-report-jump>
+<nav class="page-jump report-jump" aria-label="Jump to a part of the report" data-report-jump>
   <a href="#fix-first">Fix this first</a><a href="#did-well">Did well</a><a href="#statSheet">Fight stats</a><a href="#scout">Scout</a><a href="#quickCheck">Quick check</a><a href="#reportAll">All the details</a>{% if not identity_failed %}<a href="/replay/{{job_id}}">Replay</a>{% endif %}
 </nav>
 <script nonce="{{ request.state.csp_nonce }}">
