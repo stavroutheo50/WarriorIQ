@@ -68,6 +68,16 @@ def save_quick_check_training(request: Request, enabled: bool = Form(False)):
     return RedirectResponse("/settings/privacy?notice=Quick-check+choice+saved", status_code=303)
 
 
+@app.post("/settings/weekly-email", dependencies=[Depends(m.require_csrf)])
+def save_weekly_email(request: Request, enabled: bool = Form(False)):
+    """The Monday progress email on or off (app/weekly_email.py, 2026-11-26)."""
+    account = m._account(request)
+    if not account:
+        raise HTTPException(403)
+    m.update_weekly_email(int(account["id"]), bool(enabled))
+    return RedirectResponse("/settings/privacy?notice=Weekly+email+choice+saved#weeklyEmail", status_code=303)
+
+
 @app.post("/settings/sessions/revoke", dependencies=[Depends(m.require_csrf)])
 def revoke_other_sessions(request: Request):
     account = m._account(request)

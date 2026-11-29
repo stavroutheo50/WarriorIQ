@@ -597,6 +597,9 @@ def _init_db_schema() -> None:
             "guardian_approval_status": "TEXT NOT NULL DEFAULT 'not_applicable'",
             "marketing_consent": "INTEGER NOT NULL DEFAULT 0",
             "marketing_consent_at": "TEXT",
+            # The weekly progress email (app/weekly_email.py, 2026-11-26): on
+            # unless turned off in Settings. Only the account's own training.
+            "weekly_email": "INTEGER NOT NULL DEFAULT 1",
             "cookie_analytics": "INTEGER NOT NULL DEFAULT 0",
             "cookie_marketing": "INTEGER NOT NULL DEFAULT 0",
             "account_status": "TEXT NOT NULL DEFAULT 'active'",
@@ -1323,6 +1326,21 @@ def update_marketing_consent(account_id: int, enabled: bool) -> dict:
             (int(enabled), now, int(account_id)),
         )
     return get_account(account_id) or {}
+
+
+def update_weekly_email(account_id: int, enabled: bool) -> None:
+    with connection() as con:
+        con.execute("UPDATE accounts SET weekly_email=? WHERE id=?", (int(bool(enabled)), int(account_id)))
+
+
+def weekly_email_account_ids() -> list[int]:
+    """Active accounts with an address that have not turned the weekly email off."""
+    init_db()
+    with connection() as con:
+        rows = con.execute(
+            "SELECT id FROM accounts WHERE weekly_email=1 AND account_status='active' "
+            "AND email IS NOT NULL AND email<>'' ORDER BY id").fetchall()
+    return [int(row[0]) for row in rows]
 
 
 def update_cookie_preferences(account_id: int, *, analytics: bool, marketing: bool) -> dict:
