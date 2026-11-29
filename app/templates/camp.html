@@ -192,6 +192,19 @@
 
 <div id="progress" class="camp-progress">
 <div class="section-title"><div><div class="eyebrow">Progress</div><h2>Is it working?</h2></div></div>
+{#- Faults named in two or more of the last five fights (core.camp.recurring_faults):
+    the ones worth a block of training. "Not flagged in your latest fight" is
+    said as exactly that, never "fixed". -#}
+{% if recurring.faults %}
+<section class="card recurring-faults" id="recurring" aria-labelledby="recurringTitle">
+  <div class="eyebrow">Keeps coming back</div>
+  <h2 id="recurringTitle">What your fights keep flagging</h2>
+  <ul class="recurring-list">
+  {% for fault in recurring.faults %}<li class="{{ 'is-live' if fault.in_latest else 'is-quiet' }}"><strong>{{ fault.label }}</strong><span>Flagged in {{ fault.seen }} of your last {{ fault.of }} fights</span><em>{{ 'Still showing in your latest fight' if fault.in_latest else 'Not flagged in your latest fight' }}</em></li>{% endfor %}
+  </ul>
+  <p class="small muted">Counted from the coaching in each report. Fights where WarriorIQ could not tell who was who are left out.</p>
+</section>
+{% endif %}
 {% if not progress.fight_count %}
 <section class="empty-workspace card"><h2>Your baseline starts with one fight</h2><p class="muted">Analyse a fight and pick yourself as the detailed-report athlete. WarriorIQ will show only measurements supported by that report.</p><a class="btn" href="/analyze">Analyse first fight</a></section>
 {% else %}

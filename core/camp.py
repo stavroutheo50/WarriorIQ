@@ -328,3 +328,64 @@ def next_step(camp: dict, board: list[dict], paid_today: int, has_fight: bool) -
     if not has_fight:
         return {"kind": "first_fight", "card": None}
     return {"kind": "analyse", "card": None, "reason": camp.get("reason")}
+
+
+# ---- Faults that keep coming back (2026-11-26) ---------------------------
+#
+# From the competitor teardown: a fault named in fight after fight is the one
+# worth a block of training, and seeing it drop out is the reward. This only
+# counts what each report already named as a thing to work on (core/coaching.py
+# improvements); it measures nothing new. Older reports name the measurement
+# in their title instead of carrying its key, so the title words are matched
+# too. "Not flagged in your latest fight" is said as exactly that, never
+# "fixed": one fight is not proof.
+RECURRING_WINDOW = 5
+_FAULT_WORDS = (
+    ("guard_index", ("guard",)),
+    ("balance_index", ("balance",)),
+    ("ring_center_control", ("holding the middle", "centre", "center")),
+    ("pressure_index", ("walking them down", "pressure")),
+    ("footwork_body_lengths_per_second", ("moving your feet", "footwork")),
+)
+_FAULT_LABELS = {key: label for key, label, _reference, _drill, _prescription in POSE_DIMENSIONS}
+
+
+def _named_faults(report: dict, fighter: str) -> set[str]:
+    coaching = (report.get("coaching") or {}).get(fighter) or {}
+    found: set[str] = set()
+    for item in coaching.get("improvements") or []:
+        if not isinstance(item, dict):
+            continue
+        if item.get("metric") in _FAULT_LABELS:
+            found.add(str(item["metric"]))
+            continue
+        title = str(item.get("title") or "").lower()
+        for key, words in _FAULT_WORDS:
+            if any(word in title for word in words):
+                found.add(key)
+                break
+    return found
+
+
+def recurring_faults(records: list[dict], window: int = RECURRING_WINDOW) -> dict:
+    """Faults named in at least two of the athlete's last ``window`` fights.
+
+    ``records`` are newest first, each {"job_id", "report", "fighter"}. Fights
+    whose identity check failed are skipped: their coaching may be about the
+    opponent.
+    """
+    trusted = [record for record in records
+               if (record["report"].get("integrity") or {}).get("identity_evidence_trusted", True)][:window]
+    named = [_named_faults(record["report"], record["fighter"]) for record in trusted]
+    rows = []
+    for key, label in _FAULT_LABELS.items():
+        seen = sum(1 for faults in named if key in faults)
+        if seen < 2:
+            continue
+        rows.append({
+            "metric": key, "label": label.replace(" (experimental)", ""),
+            "seen": seen, "of": len(trusted),
+            "in_latest": bool(named) and key in named[0],
+        })
+    rows.sort(key=lambda row: (not row["in_latest"], -row["seen"]))
+    return {"fights": len(trusted), "faults": rows}

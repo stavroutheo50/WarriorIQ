@@ -71,6 +71,7 @@ from core.config import (
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
 from core.release_validation import assess_end_to_end_validation, end_to_end_metadata
+from core.db import update_weekly_email, weekly_email_account_ids
 from core.db import (
     HandleTaken, accept_follow, count_follows, follow_status,
     answer_org_invite, create_org_invite, create_organisation, end_org_membership, gym_athletes_for_coach,
@@ -147,6 +148,7 @@ from core.camp import (
     DAILY_COUNTED_SESSIONS, IMPROVED_POINTS, MISSION_DONE_POINTS, REDEEM_COST, REDEEM_PER_MONTH,
     SESSION_POINTS, camp_standing,
     fight_camp_missions, mission_board, mission_result, missions_from_report, next_step, paid_sessions_on,
+    recurring_faults,
     points_history,
 )
 from core.training_check import check_training_video
@@ -165,6 +167,7 @@ from core.retention import (
 )
 from core import training_consent
 from app import admin_overview
+from app import weekly_email
 from app import site_backup
 from app import qa_fighters
 from app import accuracy as accuracy_answers
@@ -2218,6 +2221,11 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
         # ignores an ended one; this keeps the stored row honest.
         clear_expired_plan_overrides()
         _last_saved_video_cleanup = now
+        # Monday's weekly progress email (app/weekly_email.py), once per account per week.
+        try:
+            _send_weekly_emails(datetime.now(timezone.utc))
+        except Exception:                                               # noqa: BLE001
+            LOGGER.exception("weekly_email_sweep_failed")
         # The daily database backup (app/site_backup.py): the host has no
         # shell, so no cron job can run tools/backup_runtime.py.
         try:
@@ -2232,6 +2240,37 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
                 resource_id=backup.get("name", ""), metadata={"scheduled": True, **{
                     key: backup[key] for key in ("bytes", "error", "removed") if key in backup}},
             )
+
+
+def _send_weekly_emails(now: datetime) -> int:
+    """Send this week's progress email to everyone due one. Returns how many went."""
+    if not weekly_email.due(now):
+        return 0
+    week = weekly_email.week_key(now)
+    base = SETTINGS.public_base_url or "https://warrioriq.eu"
+    sent = 0
+    for account_id in weekly_email_account_ids():
+        marker = f"{account_id}:{week}"
+        if has_security_event_for(weekly_email.EVENT, marker):
+            continue
+        account = get_account(account_id) or {}
+        if not account.get("email") or (SETTINGS.require_email_verification and not account.get("email_verified_at")):
+            continue
+        profile_id = int(account.get("profile_id") or 0)
+        if not profile_id:
+            continue
+        default_fighter = (get_profile(profile_id) or {}).get("default_fighter", "A")
+        records = [{"job_id": r["job_id"], "created_at": r.get("created_at"), "report": r["report"],
+                    "fighter": _camp_fighter(r["report"], default_fighter)}
+                   for r in reversed(_reports_for_profile(profile_id))]
+        message = weekly_email.build(records, list_training_sessions(profile_id), now, base)
+        # Recorded either way, so an account with nothing to say is not
+        # re-read every hour of Monday.
+        delivered = bool(message) and send_transactional_email(account["email"], *message)
+        record_security_event(weekly_email.EVENT, account_id=account_id, resource_type="account", resource_id=marker,
+                              metadata={"email_delivery": "sent" if delivered else ("nothing" if not message else "unavailable")})
+        sent += int(bool(delivered))
+    return sent
 
 
 def _schedule_maintenance() -> None:
@@ -8567,6 +8606,7 @@ def _settings_response(request: Request, account: dict, section: str = "privacy"
             "subscription_actions": list_subscription_actions(int(account["id"])),
             # Settings > Consent controls (app/quick_check_training.py).
             "quick_check_training_on": not _quick_check_objected(account),
+            "weekly_email_on": bool(int((account or {}).get("weekly_email", 1) or 0)),
             "minor_account": social.is_minor_account(account),
             "device_sessions": list_account_sessions(
                 int(account["id"]), token_digest(request.cookies.get(SESSION_COOKIE) or "") if request.cookies.get(SESSION_COOKIE) else None),
@@ -9301,6 +9341,8 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
     newest_first = [{"job_id": r["job_id"], "created_at": r.get("created_at"), "report": r["report"],
                      "fighter": _camp_fighter(r["report"], default_fighter)} for r in reversed(records)]
     camp = fight_camp_missions(newest_first, assignments)
+    # Faults named in two or more of the last five fights (core/camp.py).
+    recurring = recurring_faults(newest_first)
     # The big award: a fight after the mission was taken shows its number
     # moved. Checked here, where the fights are already loaded; award_points
     # gives it once however often the page is opened.
@@ -9332,6 +9374,7 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
             "other_fighter_fights": other_fights,
             "assignments": assignments,
             "camp": camp,
+            "recurring": recurring,
             "standing": camp_standing(points, sessions, today),
             # The last 30, 60 and 90 days (app/progress_periods.py).
             "periods": period_summary(progress.get("points") or [], sessions),
