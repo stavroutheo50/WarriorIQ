@@ -73,3 +73,21 @@ main h2:not(.cg-h2) {
 /* Small labels above titles keep their words, without the dash in front:
    the home page has none, and the rest of the site now matches it. */
 .eyebrow::before { display: none !important; }
+
+/* Jump bar (report and Fight Camp, 2026-11-29): stays under the site's header
+   while a long page scrolls. */
+.page-jump { position: sticky; top: 84px; z-index: 20; display: flex; gap: 6px; margin: 18px 0 22px; padding: 6px; overflow-x: auto;
+  border-radius: 999px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(10, 15, 24, .72);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); scrollbar-width: none; }
+.page-jump::-webkit-scrollbar { display: none; }
+.page-jump a { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 999px;
+  font-size: 14px; font-weight: 600; color: var(--glass-text-soft); text-decoration: none; white-space: nowrap; }
+.page-jump a:hover, .page-jump a:focus-visible { background: rgba(255, 255, 255, .08); color: var(--wiq-text); }
+.page-jump a:last-child { margin-left: auto; background: var(--wiq-a); color: var(--wiq-ink-on-bright); }
+[data-page="result"] [id], [data-page="camp"] [id] { scroll-margin-top: 150px; }
+
+@media (max-width: 700px) {
+  .page-jump { top: 72px; margin: 12px -4px 18px; }
+  .page-jump a { min-height: 36px; padding: 0 12px; font-size: 13px; }
+}
+@media (prefers-reduced-motion: no-preference) { .page-jump a { transition: background-color .2s ease, color .2s ease; } }

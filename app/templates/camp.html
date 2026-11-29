@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head %}<link rel="stylesheet" href="/static/components.css?v={{asset_version}}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/components.css?v={{asset_version}}"><link rel="stylesheet" href="/static/camp-corner.css?v={{asset_version}}">{% endblock %}
 {% block title %}Fight Camp · WarriorIQ{% endblock %}
 {% block content %}
 {% macro session_form(card, label, style) -%}
@@ -63,6 +63,8 @@
       {#- Avatar and name on one line (visual audit, 2026-11-24): beside the whole
           block it sat level with the middle of the text, not with the name. -#}
       <div class="athlete-name-row"><span class="athlete-avatar" aria-hidden="true">{{athlete[:1]|upper}}</span><h1>{{athlete}}</h1></div>
+      {#- Where the athlete stands, from the points ledger (core.camp.camp_standing), 2026-11-29. -#}
+      {% if standing %}<p class="camp-chips"><span class="camp-chip-rank">{{ standing.rank }}</span><span>Level {{ standing.level }}</span><span>{{ standing.points }} point{{ '' if standing.points == 1 else 's' }}</span><span>This week: {{ standing.week_sessions }} of {{ standing.week_target }} sessions</span>{% if standing.streak_weeks %}<span>{{ standing.streak_weeks }}-week streak</span>{% endif %}</p>{% endif %}
       <p class="small muted">Each fight follows the fighter you picked for its detailed report.</p>
       {#- One stat row instead of two cramped sentences (walkthrough, 2026-11-16). -#}
       <dl class="camp-meta">
@@ -78,6 +80,24 @@
     <a class="btn" data-motion-primary href="/analyze">New analysis</a>
   </div>
 </header>
+{#- Jump bar (2026-11-29), as on the report: pinned while the page scrolls;
+    links to sections this page does not have are taken out below. -#}
+<nav class="page-jump camp-jump" aria-label="Fight Camp sections" data-camp-jump><a href="#today">Today</a><a href="#missions">Missions</a><a href="#recurring">Keeps coming back</a><a href="#progress">Progress</a>{% if profile.account_type == 'coach' or roster %}<a href="#squad-tools">Squad</a>{% endif %}<a href="/analyze">Analyse a fight</a></nav>
+<script nonce="{{ request.state.csp_nonce }}">
+document.addEventListener("DOMContentLoaded", function () {
+  var bar = document.querySelector("[data-camp-jump]");
+  if (!bar) return;
+  bar.querySelectorAll('a[href^="#"]').forEach(function (link) {
+    if (!document.getElementById(link.getAttribute("href").slice(1))) link.remove();
+  });
+  bar.addEventListener("click", function (event) {
+    var link = event.target.closest('a[href^="#"]');
+    var target = link && document.getElementById(link.getAttribute("href").slice(1));
+    var fold = target && target.closest("details");
+    if (fold && !fold.open) fold.open = true;
+  });
+});
+</script>
 {#- The one thing to do next (core.camp.next_step), with the points beside it. -#}
 <section class="camp-today" id="today" aria-labelledby="todayTitle">
   <div class="camp-next">
@@ -157,7 +177,6 @@
 </section>
 {% set coach_view = profile.account_type == 'coach' or roster %}
 {% if today.kind == 'upload' %}<div class="camp-sticky" aria-label="Upload today's session">{{ session_form(today.card, "Upload session · " ~ today.card.title, '') }}</div>{% endif %}
-<nav class="camp-jump" aria-label="Fight Camp sections"><a href="#missions">Missions</a><a href="#progress">Progress</a>{% if coach_view %}<a href="#squad-tools">Squad</a>{% endif %}</nav>
 {#- Every mission on one board: new ones from the latest fight, the ones in
     training, the ones a fight is about to judge. #assignments is kept for
     the coach forms and old links that land here. -#}
