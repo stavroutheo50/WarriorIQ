@@ -107,7 +107,8 @@ from core.db import (
 )
 from core.evidence_trust import accepted_model_event, report_evidence_trust
 from core.fight_stats import normalize_outcome, summarize_fight_events
-from core.coaching import build_coaching, build_training_plan, coaching_gaps
+from core.coaching import POSE_DIMENSIONS, build_coaching, build_training_plan, coaching_gaps
+from core.drills import drill_steps
 from core.guard import reconcile_report_guard
 from core.generalship import movement_comparison
 from core.fight_presence import attach_plausibility
@@ -600,6 +601,8 @@ PUBLIC_INDEX_ROUTES = (
     "/fight-video-analysis-for-coaches", "/how-to-record-a-fight-for-analysis",
     "/muay-thai-fight-analysis", "/mma-fight-analysis",
     "/boxing-fight-analysis", "/taekwondo-fight-analysis", "/ai-sparring-analysis",
+    "/keep-your-guard-up-drill", "/balance-after-kicking-drill", "/ring-centre-control-drill",
+    "/forward-pressure-drill", "/footwork-drill-for-fighters",
     "/analyze", "/analyze/kickboxing", "/analyze/boxing", "/analyze/muay_thai",
     "/analyze/taekwondo", "/analyze/mma", "/scorer",
 )
@@ -823,6 +826,73 @@ SEARCH_GUIDES = {
         "related": [("Kickboxing fight analysis", "/kickboxing-fight-analysis"), ("K-1 fight analysis", "/k1-fight-analysis")],
     },
 }
+
+# One page per coaching drill (owner, 2026-11-29), from the same step-by-step
+# text the report's "Fix this first" card shows (core/drills.py), so a page and
+# a report never disagree. What each page says triggers the drill is the
+# measurement core/coaching.py prescribes it for.
+DRILL_PAGES = {
+    "keep-your-guard-up-drill": ("Guard-return audit", "guard_index",
+        "Keep Your Guard Up: Guard-Return Drill for Kickboxing and Boxing | WarriorIQ",
+        "A partner drill for fighters whose hands drop after punching: set up, the clean rep and the reset, plus a solo version.",
+        "Bring both hands home after every combination."),
+    "balance-after-kicking-drill": ("Balanced-finish rounds", "balance_index",
+        "Balance After Kicking and Punching: Balanced-Finish Drill | WarriorIQ",
+        "A drill for fighters who lose their balance after throwing: finish every technique in stance, hold, then move.",
+        "Finish every technique back in stance."),
+    "ring-centre-control-drill": ("Centre-line movement rounds", "ring_center_control",
+        "Ring Centre Control Drill: Stop Getting Pushed to the Ropes | WarriorIQ",
+        "A movement drill for fighters who drift to the ropes: leave every exchange at an angle and win the centre back.",
+        "Leave at an angle and take the centre back."),
+    "forward-pressure-drill": ("Forward-pressure rounds", "pressure_index",
+        "Forward Pressure Drill for Kickboxing, Muay Thai and Boxing | WarriorIQ",
+        "A partner drill for fighters who get backed up: take the space back every time your partner steps away.",
+        "Take the space back every time they step away."),
+    "footwork-drill-for-fighters": ("Step-count rounds", "footwork_body_lengths_per_second",
+        "Footwork Drill for Fighters: Never Flat-Footed for Three Strikes | WarriorIQ",
+        "A footwork drill for fighters who stand still while striking: two strikes, then move, every exchange.",
+        "Two strikes, then move."),
+}
+
+
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _drill_guide(slug: str, drill: str, metric: str, title: str, description: str, heading: str) -> dict:
+    how = drill_steps(drill) or {"steps": [], "stance": "", "solo": ""}
+    label = next(row[1] for row in POSE_DIMENSIONS if row[0] == metric).replace(" (experimental)", "")
+    prescription = next(row[4] for row in POSE_DIMENSIONS if row[0] == metric)
+    others = [(DRILL_PAGES[other][0], f"/{other}") for other in DRILL_PAGES if other != slug]
+    return {
+        "title": title, "description": description, "eyebrow": f"Drill · {drill}", "heading": heading,
+        "intro": (f"{drill} is one of the drills WarriorIQ's fight reports give when a fighter's "
+                  f"{label.lower()} measures behind. The rounds: {prescription}"),
+        "sections": [
+            {"title": "The drill, step by step", "body": "Four steps, the same in every sport the drill fits.",
+             "items": [f"{step['label']}: {step['text']}" for step in how["steps"]]},
+            {"title": "Orthodox or southpaw", "body": how["stance"]},
+            {"title": "No partner today", "body": _sentence(how["solo"].removeprefix("No partner today: "))},
+            {"title": "When a WarriorIQ report gives you this drill", "body": (
+                f"WarriorIQ follows both fighters through a fight video and measures {label.lower()} for each. "
+                "When yours is clearly behind your opponent's, or below what fight footage usually shows, the "
+                "report's \"Fix this first\" card names it, shows the moments it happened on the skeleton replay, "
+                "and gives you this drill.")},
+        ],
+        "faqs": [
+            {"question": "Which sports is this drill for?", "answer": (
+                "Kickboxing, Muay Thai, boxing and the stand-up in MMA. In taekwondo the hands are carried low by "
+                "design, so WarriorIQ never gives the guard drill there." if metric == "guard_index" else
+                "Kickboxing, Muay Thai, boxing, taekwondo and the stand-up in MMA.")},
+            {"question": "How do I know if I need it?", "answer": (
+                "Film a sparring round with both fighters in view, head to feet, and analyse it. The report says "
+                "whether this is the thing to fix first, and when it showed.")},
+        ],
+        "related": others[:4],
+    }
+
+
+SEARCH_GUIDES.update({slug: _drill_guide(slug, *spec) for slug, spec in DRILL_PAGES.items()})
 
 
 class StartPayload(BaseModel):
@@ -10651,6 +10721,11 @@ def ringside_score(request: Request, payload: RingsidePayload):
 @app.get("/boxing-fight-analysis", response_class=HTMLResponse)
 @app.get("/taekwondo-fight-analysis", response_class=HTMLResponse)
 @app.get("/ai-sparring-analysis", response_class=HTMLResponse)
+@app.get("/keep-your-guard-up-drill", response_class=HTMLResponse)
+@app.get("/balance-after-kicking-drill", response_class=HTMLResponse)
+@app.get("/ring-centre-control-drill", response_class=HTMLResponse)
+@app.get("/forward-pressure-drill", response_class=HTMLResponse)
+@app.get("/footwork-drill-for-fighters", response_class=HTMLResponse)
 @app.get("/fight-video-analysis-for-coaches", response_class=HTMLResponse)
 @app.get("/how-to-record-a-fight-for-analysis", response_class=HTMLResponse)
 def search_guide_page(request: Request):

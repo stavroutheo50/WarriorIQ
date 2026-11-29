@@ -1207,7 +1207,10 @@ class PublicPageTests(unittest.TestCase):
         # The homepage headline (owner, 2026-11-26: "See every round." was not
         # good; before it "Your fight. Analysed.", "Read the fight. Train what
         # it shows.", and "Understand your performance. Improve your game.").
-        self.assertIn('<span>Film your fight.</span><span class="cg-title-blue">Know what to fix.</span>', page)
+        # Since 2026-11-29 the last word turns over (fix, drill, keep, attack);
+        # the heading is read once, as one sentence.
+        self.assertIn('aria-label="Film your fight. Know what to fix."', page)
+        self.assertIn('<b>fix.</b><b>drill.</b><b>keep.</b><b>attack.</b>', page)
         # Who it is for, and what happens to the footage - each line something
         # the product does now.
         self.assertIn('id="whoTitle"', page)
