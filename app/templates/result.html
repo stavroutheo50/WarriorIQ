@@ -495,6 +495,29 @@
     number and the coaching plan. Nothing is removed. A report led by "Rough
     numbers" has its own fold. -#}
 {% set fold_rest = lead_with_numbers %}
+{#- Scout the other corner (core.scout, 2026-11-26): the opponent's own
+    measurements and coaching, turned round for the athlete. Only when the
+    identity check held, so "the opponent" is really the opponent. -#}
+{% set focus = report.video.focus_fighter|default(report.video.analysis_target|default('BOTH'), true) %}
+{% set sc = scout(report, focus if focus in ['A', 'B'] else 'A') if not identity_failed and numbers.state not in ('movement_only', 'no_fight') else none %}
+{% if sc %}
+<section class="card scout" id="scout" aria-labelledby="scoutTitle" data-reveal>
+  <div class="eyebrow">Scout the other corner</div>
+  <h2 id="scoutTitle">{{ names.get(sc.opponent, 'Fighter ' ~ sc.opponent) }}, from this fight</h2>
+  <p class="muted">WarriorIQ tracked both fighters, so here is the other corner the way a coach would scout them. Measured from this video only: one fight is a sample, not a whole style.</p>
+  <div class="scout-grid">
+    <div class="scout-col scout-open"><h3>Where they were open</h3>
+      {% for o in sc.openings %}<article><strong>{{ o.title }}</strong>{% if o.measured %}<span>{{ o.label }}: {{ o.measured }}</span>{% endif %}{% if o.moments %}<div class="fix-first-times">{% for m in o.moments %}<a class="fix-first-time" href="/replay/{{ job_id }}?t={{ '%.2f'|format([m.seconds - 1, 0]|max) }}">{{ m.clock }}</a>{% endfor %}</div>{% endif %}</article>
+      {% else %}<p class="small muted">Nothing they did was clearly below the usual range in this fight.</p>{% endfor %}</div>
+    <div class="scout-col scout-good"><h3>What they did well</h3>
+      {% for g in sc.good %}<article><strong>{{ g.title }}</strong>{% if g.measured %}<span>{{ g.label }}: {{ g.measured }}</span>{% endif %}</article>
+      {% else %}<p class="small muted">No clear strength stood out in this fight.</p>{% endfor %}</div>
+  </div>
+  <table class="scout-table"><thead><tr><th scope="col">Measurement</th><th scope="col">{{ names.get(sc.opponent, 'Fighter ' ~ sc.opponent) }}</th><th scope="col">{{ names.get(focus, 'You') if focus in ['A','B'] else 'You' }}</th></tr></thead><tbody>
+  {% for row in sc.rows %}<tr><th scope="row">{{ row.label }}</th><td>{{ row.theirs }}</td><td>{{ row.yours or '—' }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
 {% if fold_rest %}<details class="report-all" id="reportAll"><summary><span><strong>See all the details</strong><small>Graphs, every number, the rounds and the coaching plan</small></span><b aria-hidden="true">+</b></summary>
 {{ overview_html }}
 {% endif %}
