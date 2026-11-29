@@ -11,7 +11,9 @@ def _write(root, name, total, video, frame_pass):
     stages = {key: 1.0 for key in analysis_speed.STAGE_LABELS}
     stages["frame_pass"] = frame_pass
     (folder / "report.json").write_text(json.dumps({"performance": {
-        "stage_seconds": stages, "segment_duration_seconds": video, "analysis_seconds": total}}))
+        "stage_seconds": stages, "segment_duration_seconds": video, "analysis_seconds": total,
+        "frame_pass_breakdown_per_frame": {"pose_model": frame_pass / 1000, "decode": 0.002}},
+        "tracking": {"backtrack": {"time_split": {"pose": 10.0}}}}))
 
 
 def test_medians_per_stage_longest_first(tmp_path):
@@ -24,6 +26,8 @@ def test_medians_per_stage_longest_first(tmp_path):
     assert result["runs"] == 3
     assert result["median_ratio"] == 1.5 and result["median_analysis_seconds"] == 90.0
     assert result["stages"][0]["key"] == "frame_pass" and result["stages"][0]["seconds"] == 70.0
+    assert result["frame_steps_ms"][0] == {"key": "pose_model", "value": 70.0}
+    assert result["backtrack_steps_s"] == [{"key": "pose", "value": 10.0}]
 
 
 def test_no_reports(tmp_path):
