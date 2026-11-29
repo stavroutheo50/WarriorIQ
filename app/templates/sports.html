@@ -12,6 +12,29 @@
     <p class="chooser-limit"><b>Limit reached.</b> Your {{allowance.plan.label}} allowance is used for now — it resets automatically. <a class="text-link" href="/pricing">Compare plans</a> for more analyses.</p>
     {% endif %}
   </header>
+  {#- The first-analysis tour, straight after the email code (owner,
+      2026-11-29: "get a tour of how to analyse your first fight"). Three
+      steps, what each needs, and a way to try it without a fight video. -#}
+  {% set tour_query = request.query_params if request.query_params is mapping else {} %}
+  {% if signed_in and tour_query.get('welcome') == '1' %}
+  <section class="first-tour" id="firstTour" aria-labelledby="firstTourTitle" data-first-tour>
+    <div class="first-tour-head"><span class="first-tour-badge">Email confirmed</span><h2 id="firstTourTitle">Your first analysis, in three steps</h2>
+      <button class="first-tour-close" type="button" data-first-tour-close aria-label="Close the tour">&times;</button></div>
+    <ol class="first-tour-steps">
+      <li><b>Pick your sport</b><span>Just below. Each one is analysed under its own rules.</span></li>
+      <li><b>Choose your video</b><span>Any phone video, one or two rounds, both fighters head to feet.</span></li>
+      <li><b>Tap who is who</b><span>One tap on each fighter. WarriorIQ follows both and builds your report.</span></li>
+    </ol>
+    <p class="first-tour-foot">No fight video yet? Pick your sport, film 30 seconds of shadowboxing, bag or pads, and choose <b>Solo session</b>.</p>
+  </section>
+  <script nonce="{{ request.state.csp_nonce }}">
+  document.addEventListener("click", function (event) {
+    if (!event.target.closest("[data-first-tour-close]")) return;
+    var tour = document.querySelector("[data-first-tour]");
+    if (tour) tour.remove();
+  });
+  </script>
+  {% endif %}
 
   <div class="sport-grid">
     {% for sport, name in sports.items() %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Enter your code · WarriorIQ{% endblock %}
+{% block content %}
+{#- The 6-digit code from the email (owner, 2026-11-29: his mother did not know
+    an email was coming or what to do with it). Said plainly: what was sent,
+    where, and what to do. One box, filled from the email's notification by the
+    phone where it can (autocomplete="one-time-code"); the sixth digit sends it.
+    "Skip for now" keeps the account usable, as since 2026-11-22. -#}
+<section class="auth-layout compact-auth verify-code">
+  <div class="auth-copy"><div class="eyebrow">One last step</div><h1>Check your email.</h1></div>
+  <section class="hero-card auth-card">
+    <h2>Enter your code</h2>
+    {#- In the card, not beside it: on a phone the side text is hidden, and this is the sentence that says what to do. -#}
+    <p class="code-sent">We just sent a 6-digit code to <strong>{{ masked_email }}</strong>. It is in the email's subject line, so you may see it in the notification without opening the email.</p>
+    {% if error %}<div class="notice bad-notice" role="alert">{{ error }}</div>{% endif %}
+    {% if message %}<div class="notice" role="status">{{ message }}</div>{% endif %}
+    <form method="post" action="/verify-email/code" class="code-form" data-code-form>
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+      <input type="hidden" name="next" value="{{ next_path }}">
+      <label class="visually-hidden" for="verifyCode">6-digit code</label>
+      <input class="code-input" id="verifyCode" name="code" type="text" inputmode="numeric" pattern="[0-9 ]*"
+             autocomplete="one-time-code" maxlength="7" placeholder="000000" required autofocus {% if attempts_left == 0 %}disabled{% endif %}>
+      <button class="btn code-submit" type="submit" {% if attempts_left == 0 %}disabled{% endif %}>Confirm</button>
+    </form>
+    <p class="small muted">Not there after a minute? Look in Junk or Spam, or send a new code.</p>
+    <form method="post" action="/verify-email/code/resend" class="code-resend">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+      <input type="hidden" name="next" value="{{ next_path }}">
+      <button class="btn secondary" type="submit">Send a new code</button>
+    </form>
+    <p class="small code-skip"><a class="text-link" href="{{ next_path }}">Skip for now</a> &middot; <a class="text-link" href="/settings/privacy#security">Wrong email address?</a></p>
+  </section>
+</section>
+<script nonce="{{ request.state.csp_nonce }}">
+(function () {
+  var form = document.querySelector("[data-code-form]"), box = document.getElementById("verifyCode");
+  if (!form || !box) return;
+  box.addEventListener("input", function () {
+    var digits = box.value.replace(/\D/g, "").slice(0, 6);
+    if (box.value !== digits) box.value = digits;
+    if (digits.length === 6 && !form.dataset.sent) { form.dataset.sent = "1"; form.submit(); }
+  });
+})();
+</script>
+{% endblock %}

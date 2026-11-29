@@ -44,7 +44,8 @@ def test_unconfirmed_accounts_a_day_in_get_one_reminder_with_a_fresh_link(monkey
     for other in (fresh, old, confirmed):
         assert other["email"] not in to
     subject, body = next((s, b) for t, s, b in sent if t == due["email"])
-    assert subject == "One step left: confirm your WarriorIQ email" and "/verify-email/" in body
+    assert subject.endswith("is your WarriorIQ code - one step left") and subject[:6].isdigit()
+    assert subject[:6] in body and "/verify-email/" in body
 
 
 @pytest.mark.parametrize("verification", [False], indirect=True)
