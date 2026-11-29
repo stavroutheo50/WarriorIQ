@@ -219,6 +219,7 @@ EMAIL_EVENTS = {
     "password_reset_requested": "Password reset link",
     "email_verification_requested": "Email verification",
     "email_verification_resent": "Email verification (resent)",
+    "email_verification_reminder_sent": "Email verification (reminder)",
     "guardian_approval_requested": "Guardian approval request",
     "email_change_requested": "Email change confirmation",
     "coach_invite_created": "Coaching invitation",

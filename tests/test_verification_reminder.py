@@ -1,0 +1,53 @@
+"""One reminder to confirm the email address (2026-11-29)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import app.main as web
+from core import db
+
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+
+def _account(hours_ago, verified=False):
+    account = db.create_account(f"vr-{uuid.uuid4().hex[:10]}@example.test", "x")
+    with db.connection() as con:
+        con.execute("UPDATE accounts SET created_at=?, email_verified_at=? WHERE id=?",
+                    ((NOW - timedelta(hours=hours_ago)).isoformat(), NOW.isoformat() if verified else None,
+                     account["id"]))
+    return db.get_account(int(account["id"]))
+
+
+import pytest
+
+
+@pytest.fixture
+def verification(request):
+    before = web.SETTINGS.require_email_verification
+    object.__setattr__(web.SETTINGS, "require_email_verification", request.param)
+    yield
+    object.__setattr__(web.SETTINGS, "require_email_verification", before)
+
+
+@pytest.mark.parametrize("verification", [True], indirect=True)
+def test_unconfirmed_accounts_a_day_in_get_one_reminder_with_a_fresh_link(monkeypatch, verification):
+    due, fresh, old, confirmed = _account(30), _account(5), _account(100), _account(30, verified=True)
+    sent = []
+    monkeypatch.setattr(web, "send_transactional_email",
+                        lambda to, subject, body: sent.append((to, subject, body)) or True)
+    web._send_verification_reminders(NOW)
+    web._send_verification_reminders(NOW + timedelta(hours=1))
+    to = [item[0] for item in sent]
+    assert to.count(due["email"]) == 1
+    for other in (fresh, old, confirmed):
+        assert other["email"] not in to
+    subject, body = next((s, b) for t, s, b in sent if t == due["email"])
+    assert subject == "One step left: confirm your WarriorIQ email" and "/verify-email/" in body
+
+
+@pytest.mark.parametrize("verification", [False], indirect=True)
+def test_nothing_when_verification_is_not_required(verification):
+    _account(30)
+    assert web._send_verification_reminders(NOW) == 0

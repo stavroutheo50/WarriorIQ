@@ -71,7 +71,7 @@ from core.config import (
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
 from core.release_validation import assess_end_to_end_validation, end_to_end_metadata
-from core.db import new_account_ids_between, update_weekly_email, weekly_email_account_ids
+from core.db import new_account_ids_between, unverified_account_ids_between, update_weekly_email, weekly_email_account_ids
 from core.db import (
     HandleTaken, accept_follow, count_follows, follow_status,
     answer_org_invite, create_org_invite, create_organisation, end_org_membership, gym_athletes_for_coach,
@@ -2224,6 +2224,11 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
         # ignores an ended one; this keeps the stored row honest.
         clear_expired_plan_overrides()
         _last_saved_video_cleanup = now
+        # A reminder to confirm the email address, once per unconfirmed account.
+        try:
+            _send_verification_reminders(datetime.now(timezone.utc))
+        except Exception:                                               # noqa: BLE001
+            LOGGER.exception("verification_reminder_sweep_failed")
         # The first-video email (app/first_video_email.py), once per new account.
         try:
             _send_first_video_emails(datetime.now(timezone.utc))
@@ -3835,18 +3840,58 @@ async def social_auth_callback(request: Request, provider: str):
 
 
 def _send_verification_email(request: Request, account: dict) -> bool:
+    return _send_verification_link(_public_base(request), account)
+
+
+def _send_verification_link(base: str, account: dict, *, reminder: bool = False) -> bool:
+    """A fresh 24-hour confirmation link; ``reminder`` for the next-day nudge (2026-11-29)."""
     token = session_token()
     expires = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
     save_email_verification_token(int(account["id"]), token_digest(token), expires)
-    base = _public_base(request)
-    verify_url = f"{base}/verify-email/{token}"
+    verify_url = f"{base.rstrip('/')}/verify-email/{token}"
+    if reminder:
+        subject = "One step left: confirm your WarriorIQ email"
+        body = ("Your WarriorIQ account is not confirmed yet. Until it is, WarriorIQ cannot email you when "
+                "your fight report is ready.\n\nConfirm it within 24 hours:\n\n"
+                f"{verify_url}\n\nIf you did not create this account, ignore this message.")
+    else:
+        subject = "Verify your WarriorIQ email"
+        body = (f"Verify your private WarriorIQ workspace within 24 hours:\n\n{verify_url}\n\n"
+                "If you did not create this account, ignore this message.")
     try:
-        return send_transactional_email(
-            account["email"], "Verify your WarriorIQ email",
-            f"Verify your private WarriorIQ workspace within 24 hours:\n\n{verify_url}\n\nIf you did not create this account, ignore this message.",
-        )
+        return send_transactional_email(account["email"], subject, body)
     except Exception:
         return False
+
+
+VERIFY_REMINDER_EVENT = "email_verification_reminder_sent"
+
+
+def _send_verification_reminders(now: datetime) -> int:
+    """One reminder, a day to three after sign-up, to accounts that never confirmed their email.
+
+    Owner's funnel, 2026-11-29: unconfirmed accounts get none of WarriorIQ's
+    emails (report ready, weekly, tips), because those only go to a confirmed
+    address. An account email about the account itself, so it needs no
+    marketing consent; once per account.
+    """
+    if not SETTINGS.require_email_verification:
+        return 0
+    base = SETTINGS.public_base_url or "https://warrioriq.eu"
+    since, until = (now - timedelta(days=3)).isoformat(), (now - timedelta(hours=20)).isoformat()
+    sent = 0
+    for account_id in unverified_account_ids_between(since, until):
+        if has_security_event_for(VERIFY_REMINDER_EVENT, str(account_id)):
+            continue
+        account = get_account(account_id) or {}
+        if not account.get("email") or account.get("email_verified_at"):
+            continue
+        delivered = _send_verification_link(base, account, reminder=True)
+        record_security_event(VERIFY_REMINDER_EVENT, account_id=account_id, resource_type="account",
+                              resource_id=str(account_id),
+                              metadata={"email_delivery": "sent" if delivered else "unavailable"})
+        sent += int(bool(delivered))
+    return sent
 
 
 # Accounts for people under the minimum age (SETTINGS.minimum_account_age).
