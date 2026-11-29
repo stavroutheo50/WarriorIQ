@@ -20,6 +20,7 @@ from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 import app.main as m
+from app import analysis_speed
 
 app = m.app
 
@@ -65,6 +66,8 @@ def admin_page(request: Request, q: str = ""):
             },
             # How often the analysis was right, from people's answers (app/accuracy.py).
             "accuracy": _accuracy_summary(),
+            # Where analysis time goes over the newest runs (app/analysis_speed.py).
+            "speed": analysis_speed.summary(m.OUTPUTS),
             "server_checks": m.site_backup.server_checks(),
             # How mail is sent and every account email tried, and one person's
             # whole picture for a support question (app/admin_overview.py).
