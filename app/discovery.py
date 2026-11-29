@@ -69,6 +69,14 @@ Privacy: fights are private to the account unless shared; uploaded videos are de
 - [Taekwondo analysis (WT and ITF)]({base}/taekwondo-fight-analysis)
 - [AI sparring analysis]({base}/ai-sparring-analysis)
 
+## Drills (from WarriorIQ's coaching)
+
+- [Keep your guard up: guard-return drill]({base}/keep-your-guard-up-drill)
+- [Balance after kicking: balanced-finish drill]({base}/balance-after-kicking-drill)
+- [Ring centre control drill]({base}/ring-centre-control-drill)
+- [Forward pressure drill]({base}/forward-pressure-drill)
+- [Footwork drill for fighters]({base}/footwork-drill-for-fighters)
+
 ## Trust
 
 - [How WarriorIQ uses AI]({base}/ai-transparency)

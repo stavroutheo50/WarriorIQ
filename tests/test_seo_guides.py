@@ -41,3 +41,20 @@ def test_the_boxing_taekwondo_and_sparring_guides_exist_and_are_honest():
         assert any(word in text for word in words), item
     sparring = web.SEARCH_GUIDES["ai-sparring-analysis"]
     assert f"{web.SETTINGS.saved_video_retention_days} days" in sparring["sections"][3]["body"]
+
+
+def test_one_page_per_drill_with_the_reports_own_steps():
+    # Owner, 2026-11-29: a page per drill, from core/drills.py so a page and a report agree.
+    from core.drills import DRILL_STEPS
+
+    client = BrowserClient(web.app)
+    assert {spec[0] for spec in web.DRILL_PAGES.values()} == set(DRILL_STEPS)
+    for slug, spec in web.DRILL_PAGES.items():
+        page = client.get(f"/{slug}")
+        assert page.status_code == 200, slug
+        assert f"/{slug}" in web.PUBLIC_INDEX_ROUTES
+        first_step = DRILL_STEPS[spec[0]]["steps"][0][1]
+        assert first_step.split(".")[0].replace("'", "&#39;") in page.text, slug
+        assert f"/{slug}" in client.get("/llms.txt").text
+    guard = web.SEARCH_GUIDES["keep-your-guard-up-drill"]["faqs"][0]["answer"]
+    assert "taekwondo" in guard and "never gives the guard drill there" in guard
