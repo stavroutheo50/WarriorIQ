@@ -168,6 +168,7 @@ from core.retention import (
 from core import training_consent
 from app import admin_overview
 from app import weekly_email
+from core.scout import scout
 from app import site_backup
 from app import qa_fighters
 from app import accuracy as accuracy_answers
@@ -450,6 +451,7 @@ templates.env.globals["movement_comparison"] = movement_comparison
 templates.env.globals["coaching_gaps"] = coaching_gaps
 # The report's top card: the one fault, its moment and its drill (core/report.py).
 templates.env.globals["fix_first"] = fix_first
+templates.env.globals["scout"] = scout
 templates.env.globals["did_well"] = did_well
 # Missing measurements, each reason once (core/metric_catalog.py).
 templates.env.globals["evidence_limitations"] = evidence_limitations

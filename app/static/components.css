@@ -1038,3 +1038,18 @@ body.replay-theatre-open{overflow:hidden}
 .recurring-list .is-live em{color:var(--wiq-b);background:rgba(255,100,112,.1)}
 .recurring-list .is-quiet em{color:var(--wiq-success);background:rgba(95,213,166,.1)}
 @media (max-width:560px){.recurring-list li{grid-template-columns:minmax(0,1fr)}.recurring-list em{grid-column:1;grid-row:auto;justify-self:start;margin-top:6px}}
+
+/* Scout the other corner (2026-11-26). */
+.scout{margin:18px 0;border-left:4px solid var(--wiq-b)}
+.scout h2{margin:6px 0 8px}
+.scout-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px;margin:16px 0}
+.scout-col h3{margin:0 0 10px;font-size:16px}
+.scout-col article{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;padding:12px 14px;border:1px solid rgba(255,255,255,.08);border-radius:12px;background:rgba(255,255,255,.03)}
+.scout-col article span{color:var(--glass-text-soft);font-size:14px}
+.scout-open article{border-color:rgba(255,100,112,.3)}
+.scout-table{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.scout-table th,.scout-table td{padding:10px 8px;border-top:1px solid rgba(255,255,255,.08);text-align:left;font-size:15px;text-transform:none;letter-spacing:0;overflow-wrap:anywhere}
+.scout-table tbody th{font-weight:600;color:var(--glass-text-soft)}
+.scout-table thead th{overflow-wrap:normal}
+.scout-table thead th:first-child{width:38%}
+.scout-table thead th{color:var(--glass-text-faint);font-size:13px;border-top:0}
