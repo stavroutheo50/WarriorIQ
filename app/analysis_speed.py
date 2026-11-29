@@ -43,15 +43,19 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         if len(runs) >= limit:
             break
         try:
-            performance = (json.loads(path.read_text(encoding="utf-8")) or {}).get("performance") or {}
+            report = json.loads(path.read_text(encoding="utf-8")) or {}
         except (OSError, ValueError):
             continue
+        performance = report.get("performance") or {}
         stages = performance.get("stage_seconds")
         video = float(performance.get("segment_duration_seconds") or 0.0)
         total = float(performance.get("analysis_seconds") or 0.0)
         if not isinstance(stages, dict) or video <= 0 or total <= 0:
             continue
-        runs.append({"stages": stages, "video": video, "total": total, "compute": performance.get("gpu")})
+        report_tracking = report.get("tracking") or {}
+        runs.append({"stages": stages, "video": video, "total": total, "compute": performance.get("gpu"),
+                     "per_frame": performance.get("frame_pass_breakdown_per_frame") or {},
+                     "backtrack": ((report_tracking.get("backtrack") or {}).get("time_split") or {})})
     if not runs:
         return {"runs": 0, "stages": []}
     total = statistics.median(run["total"] for run in runs)
@@ -61,7 +65,23 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         seconds = statistics.median(values)
         rows.append({"key": key, "label": label, "seconds": round(seconds, 1),
                      "share": round(100 * seconds / total) if total else 0})
+
+    def medians(field: str, scale: float) -> list[dict]:
+        keys = sorted({key for run in runs for key in (run[field] or {})})
+        rows = []
+        for key in keys:
+            values = [float(run[field][key]) for run in runs
+                      if isinstance((run[field] or {}).get(key), (int, float))]
+            if values:
+                rows.append({"key": key, "value": round(statistics.median(values) * scale, 1)})
+        return sorted(rows, key=lambda row: row["value"], reverse=True)
+
     return {
+        # Inside the frame pass, in milliseconds per analysed frame, and inside
+        # the backward pass, in seconds: where to look once a stage is known.
+        "frame_steps_ms": medians("per_frame", 1000.0),
+        "backtrack_steps_s": medians("backtrack", 1.0),
+        "compute": sorted({str(run["compute"]) for run in runs if run["compute"]}),
         "runs": len(runs),
         "median_video_seconds": round(statistics.median(run["video"] for run in runs), 1),
         "median_analysis_seconds": round(total, 1),
