@@ -2101,7 +2101,10 @@ class PublicPageTests(unittest.TestCase):
         # report_tier, and compact and expanded carry item limits that full
         # does not.
         seen = set()
-        for plan in PLANS.values():
+        # No plan on sale is "expanded" since 2026-11-30, but the tier is still
+        # supported for whoever holds an old plan, so it is checked as one.
+        expanded = dict(PLANS["free"], report_tier="expanded", evidence_limit=8, coaching_items=2, training_items=2)
+        for plan in [*PLANS.values(), expanded]:
             if plan["report_tier"] in seen:
                 continue
             seen.add(plan["report_tier"])

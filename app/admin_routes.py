@@ -80,7 +80,7 @@ def admin_page(request: Request, q: str = ""):
             # Plan requests from the pricing page, for a yes with an end date
             # or a no (owner, 2026-11-16).
             "plan_requests": m.pending_plan_requests(),
-            "plan_choices": [(key, plan["label"]) for key, plan in m.PLANS.items() if key != "free"],
+            "plan_choices": [(key, plan["label"]) for key, plan in m.offered_plans().items() if key != "free"],
             "plan_durations": _PLAN_DURATIONS,
         },
     )

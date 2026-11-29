@@ -15,14 +15,14 @@ from pathlib import Path
 from browser_client import BrowserClient as TestClient
 
 from app.main import app
-from core.payments import PLANS, comparison_rows
+from core.payments import PLANS, comparison_rows, offered_plans
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class ComparisonDataTests(unittest.TestCase):
     def test_every_plan_has_a_row(self):
-        self.assertEqual([r["key"] for r in comparison_rows()], list(PLANS))
+        self.assertEqual([r["key"] for r in comparison_rows()], list(offered_plans()))  # four on sale since 2026-11-30
 
     def test_the_columns_compare_the_same_quantity_down_the_page(self):
         """limit_label could not be used for this: it says "3 analyses every
@@ -75,7 +75,7 @@ class ComparisonPageTests(unittest.TestCase):
     def test_plans_come_in_two_rows_one_fighter_then_teams(self):
         athletes = self.page.split("pricing-grid-athletes")[1].split("pricing-grid-teams")[0]
         teams = self.page.split("pricing-grid-teams")[1].split("plan-compare-more")[0]
-        for key, plan in PLANS.items():
+        for key, plan in offered_plans().items():
             with self.subTest(plan=key):
                 row = athletes if plan.get("roster_limit") == 1 else teams
                 self.assertIn(f'data-plan="{key}"', row)
@@ -92,18 +92,18 @@ class ComparisonPageTests(unittest.TestCase):
         # "Per day" is wrapped in an abbr, so it is matched on its title.
         self.assertIn('<abbr title="Analyses per day">Per day</abbr>', self.page)
         # Each row names itself, so no cell is announced without its plan.
-        self.assertEqual(self.page.count('<th scope="row">'), len(PLANS))
+        self.assertEqual(self.page.count('<th scope="row">'), len(offered_plans()))
 
     def test_every_row_links_to_a_card_that_exists(self):
         links = re.findall(r'<th scope="row"><a href="#(plan-[a-z0-9_]+)"', self.page)
-        self.assertEqual(len(links), len(PLANS))
+        self.assertEqual(len(links), len(offered_plans()))
         for anchor in links:
             with self.subTest(anchor=anchor):
                 self.assertIn(f'id="{anchor}"', self.page)
 
     def test_every_plan_appears_exactly_once_in_the_table(self):
         body = self.page.split('class="plan-compare"')[1].split("</table>")[0]
-        for key, plan in PLANS.items():
+        for key, plan in offered_plans().items():
             with self.subTest(plan=key):
                 self.assertEqual(body.count(f'href="#plan-{key}"'), 1)
 

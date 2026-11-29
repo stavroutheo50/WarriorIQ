@@ -116,7 +116,7 @@ from core.fight_presence import attach_plausibility
 from core.features import FEATURES
 from core.features import is_on as feature_is_on
 from core.features import status as feature_status
-from core.payments import comparison_rows as plan_comparison, roster_capacity, PLANS, allowance_column, allowance_text, cancel_subscription_at_period_end, create_checkout, effective_plan_key, plan_for_key, subscription_change, verify_webhook
+from core.payments import comparison_rows as plan_comparison, roster_capacity, PLANS, offered_plans, allowance_column, allowance_text, cancel_subscription_at_period_end, create_checkout, effective_plan_key, plan_for_key, subscription_change, verify_webhook
 from core.legal import LEGAL_DOCUMENTS, launch_readiness, resolve_document
 from core import feed, social, worker_alerts
 from core.notifications import EmailNotSent, deliver_email, email_settings_problem, send_transactional_email
@@ -4747,9 +4747,9 @@ def _home_sections() -> dict:
                                  validated=STRIKE_COUNTS_PRECISION_VALIDATED)
         measured[sport] = {"label": RULESET_SPORTS.get(sport, sport.replace("_", " ").title()),
                            "counted": _prose_list(policy.counted), "unobserved": _prose_list(sport_unobserved(sport))}
-    athlete = [(key, {**plan, "allowance": allowance_text(plan)}) for key, plan in PLANS.items()
+    athlete = [(key, {**plan, "allowance": allowance_text(plan)}) for key, plan in offered_plans().items()
                if plan.get("audience") == "athlete"]
-    coach_prices = [plan["price"] for plan in PLANS.values() if plan.get("audience") != "athlete"]
+    coach_prices = [plan["price"] for plan in offered_plans().values() if plan.get("audience") != "athlete"]
     return {"measured": measured, "summary_plans": athlete, "coach_from": coach_prices[0] if coach_prices else None,
             "payments_enabled": SETTINGS.payments_enabled}
 
@@ -10872,8 +10872,9 @@ def pricing_page(request: Request):
         request=request,
         name="pricing.html",
         context={
-            "request": request, "plans": PLANS,
-            # Seven cards cannot be compared on a phone; this can.
+            "request": request, "plans": offered_plans(),
+            # Four cards since 2026-11-30 (owner); retired plans stay valid
+            # for whoever holds them, but are not sold.
             "plan_comparison": plan_comparison(),
             # So a plan too small for this roster says so on the card, rather
             # than failing after somebody has committed to buying it.
