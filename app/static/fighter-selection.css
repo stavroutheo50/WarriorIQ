@@ -19,6 +19,12 @@
   display: none;
 }
 
+/* The way past a "No person was found" refusal (select.html). */
+.start-feedback .start-anyway {
+  display: block;
+  margin-top: 10px;
+}
+
 .selection-edit-actions {
   display: flex;
   justify-content: flex-end;
