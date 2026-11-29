@@ -170,6 +170,7 @@ from app import admin_overview
 from app import weekly_email
 from app import first_video_email
 from core.scout import scout
+from core.share_pose import best_pose
 from app import site_backup
 from app import qa_fighters
 from app import accuracy as accuracy_answers
@@ -7441,7 +7442,7 @@ def result_page(request: Request, job_id: str):
         "kicks_in_boxing": None if _wrong_sport(report, job) else sport_check.kicks_in_boxing(report),
         # Stats-only story card for Instagram, TikTok, WhatsApp and the rest:
         # an image made in the browser, no link and no video, so every plan.
-        "share_card": share_card(report) if _account(request) else None,
+        "share_card": _with_share_poses(share_card(report), path.parent / "tracking.jsonl") if _account(request) else None,
         # Why there is no card, so the button can say so instead of vanishing.
         "share_card_missing": (
             "account" if not _account(request)
@@ -10821,6 +10822,14 @@ def revoke_shares(request: Request, job_id: str):
 
 STORY_NAME_CHARS = 40
 STORY_GONE = "This fight link was turned off by the fighter who shared it."
+
+
+def _with_share_poses(card: dict | None, tracking_path: Path) -> dict | None:
+    """Each fighter's clearest tracked pose, as a bare skeleton for the card (core/share_pose.py)."""
+    if card is None:
+        return None
+    card["poses"] = {side: best_pose(tracking_path, side) for side in card.get("fighters") or {}}
+    return card
 
 
 def _story_card(job_id: str) -> dict | None:
