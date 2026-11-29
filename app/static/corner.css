@@ -11,7 +11,9 @@
      gradient.
 
    Page titles share one size, smaller than before: the owner found the big
-   headline too big. The home page keeps its own (.cg-title, .cg-h2).
+   headline too big. Since 2026-11-26 in normal capitals, tight, like the
+   home page: the all-caps headings read as shouting next to the
+   competitors' sites. The home page keeps its own (.cg-title, .cg-h2).
    Loaded after glass.css and walkthrough.css, before interaction.css and
    a11y.css, which stay last.
    ========================================================================= */
@@ -35,12 +37,12 @@ body { background: var(--glass-canvas) !important; }
 /* Page titles. */
 main h1:not(.cg-title) {
   font-family: var(--wiq-display);
-  font-weight: 900 !important;
-  font-stretch: 108%;
-  text-transform: uppercase;
-  font-size: clamp(30px, 3.8vw, 50px) !important;
-  line-height: .98 !important;
-  letter-spacing: -.02em !important;
+  font-weight: 800 !important;
+  font-stretch: 100%;
+  text-transform: none;
+  font-size: clamp(32px, 4vw, 54px) !important;
+  line-height: 1.02 !important;
+  letter-spacing: -.04em !important;
   overflow-wrap: anywhere;
 }
 /* A title's second, quieter half (h1 em) keeps its colour, in the same face. */
@@ -51,8 +53,8 @@ main h1:not(.cg-title) em { font-style: normal; }
 main h2:not(.cg-h2) {
   font-family: var(--wiq-display);
   font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: -.01em;
+  text-transform: none;
+  letter-spacing: -.03em;
   line-height: 1.05;
   overflow-wrap: anywhere;
 }
