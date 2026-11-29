@@ -69,3 +69,11 @@ def test_the_frame_pass_resets_every_timer():
     reset = reset[:reset.index("}") + 1]
     for key in ("pose_model", "appearance", "tracker_association", "camera_motion"):
         assert f'"{key}"' in reset
+
+
+def test_the_pose_model_line_is_split_into_ultralytics_own_steps():
+    """2026-11-30: 53 ms "pose model" a frame on TensorRT, tracker excluded."""
+    result = SimpleNamespace(speed={"preprocess": 4.0, "inference": 6.0, "postprocess": 2.0})
+    assert pose_tracker.PoseTracker._model_split(result) == (0.004, 0.006, 0.002)
+    assert pose_tracker.PoseTracker._model_split(SimpleNamespace()) is None
+    assert pose_tracker.PoseTracker._model_split(SimpleNamespace(speed={"inference": 1.0})) is None

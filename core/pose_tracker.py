@@ -666,6 +666,18 @@ class PoseTracker:
 
     _tracked_before = 0.0
 
+    @staticmethod
+    def _model_split(result) -> tuple[float, float, float] | None:
+        """Ultralytics' own preprocess / inference / postprocess seconds for this call."""
+        speed = getattr(result, "speed", None)
+        if not isinstance(speed, dict):
+            return None
+        try:
+            return tuple(max(0.0, float(speed[key]) / 1000.0)
+                         for key in ("preprocess", "inference", "postprocess"))
+        except (KeyError, TypeError, ValueError):
+            return None
+
     def _add_time(self, key: str, seconds: float) -> None:
         # .get, not +=: the analysis replaces self.timing between passes, and a
         # timer must never be what fails an analysis (2026-11-30).
@@ -749,21 +761,36 @@ class PoseTracker:
         started = time.perf_counter()
         prepared = self._prepared.get((int(frame_index), size)) if frame_index is not None else None
         tracker = self._prepared_tracker() if prepared is not None else None
-        if tracker is not None:
+        live = tracker is None
+        if not live:
             result = self._track_prepared(tracker, prepared, frame)
             self.prepared_seconds_used += prepared[-1]
         else:
             result = self.model.track(frame, persist=True, tracker=SETTINGS.tracker,
                                       **self._track_kwargs(size))[0]
         self._instrument_tracker()
+        parse_started = time.perf_counter()
         people = self.parse(result, frame)
         appearance_started = time.perf_counter()
         # "pose_model" is the model alone: the tracker's own time, measured
         # inside it (_instrument_tracker), is reported beside it (2026-11-30:
         # 55 ms "pose model" per frame on a TensorRT engine was mostly not the model).
         tracked = self.timing.get("tracker_association", 0.0) + self.timing.get("camera_motion", 0.0)
-        self.timing["pose_model"] += (appearance_started - started) - (tracked - self._tracked_before)
+        call = (parse_started - started) - (tracked - self._tracked_before)
         self._tracked_before = tracked
+        self._add_time("pose_parse", appearance_started - parse_started)
+        split = self._model_split(result) if live else None
+        if split is None:
+            self._add_time("pose_model", call)
+        else:
+            # 2026-11-30: still 53 ms a frame with the tracker taken out. Ultralytics
+            # times its own three steps (GPU-synchronised); what is left of the
+            # call is its per-call setup. Measurement only.
+            preprocess, inference, postprocess = split
+            self._add_time("pose_preprocess", preprocess)
+            self._add_time("pose_model", inference)
+            self._add_time("pose_postprocess", postprocess)
+            self._add_time("pose_call_overhead", max(0.0, call - preprocess - inference - postprocess))
         # One batched pass for the whole frame, so the identity manager can
         # compare learned appearance instead of a colour histogram. See
         # core/reid.py for why the histogram is not enough here.
