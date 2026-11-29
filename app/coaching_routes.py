@@ -61,7 +61,6 @@ def _coaching_response(request: Request, *, invite: str = "", notice: str = "", 
                  "notes": m.list_coach_notes(profile_id),
                  "athletes": m.coach_links_for_coach(profile_id) if is_coach else [],
                  # Athletes this person can see because they coach in a gym.
-                 "gym_athletes": m.gym_athletes_for_coach(profile_id),
                  "seats": _coach_seats(request, profile_id) if is_coach else None,
                  # The invitation link, shown once, right after it is made.
                  "invite_url": (f"{m._public_base(request).rstrip('/')}/coaching/invite/{invite}"
@@ -226,167 +225,24 @@ def coaching_add_objective(request: Request, athlete_profile_id: int, title: str
         {"notice": "Objective added. It shows in their Fight Camp missions."}), status_code=303)
 
 
-# ---- Gyms: coaches and athletes under one organisation ---------------------
+# ---- The Gym invite feature was removed (owner, 2026-11-30) ---------------
 #
-# Owner's brief, 2026-11-14. The owner invites coaches and athletes by email;
-# each joins only by accepting while signed in. An athlete who joins lets the
-# gym's coaches read their reports (app.main._linked_athlete via
-# core.db.coach_can_view) until they leave or are removed.
-
-GYM_INVITE_GONE = "This gym invitation has expired, was withdrawn or was already answered. Ask the gym for a new one."
-
-
-def _gym_seats(request: Request, org_id: int) -> dict:
-    """Athletes in the gym, active or invited, against the owner's plan."""
-    athletes = [m for m in m.organisation_members(org_id) if m["role"] == "athlete"]
-    return m.roster_capacity(m._request_plan(request), len(athletes))
+# A gym is one coach account now: its fighters are names on that account's
+# roster, and nobody else signs in to it. The old organisation pages (create
+# a gym, invite coaches and athletes by email, join, leave) are gone; old
+# links go to Fight Camp and the forms answer 404. Stored memberships are kept
+# (they appear in a data export) but give nobody access any more.
 
 
-@app.get("/gym", response_class=HTMLResponse)
-def gym_page(request: Request, notice: str = "", error: str = ""):
-    return _gym_response(request, notice=notice, error=error)
-
-
-def _gym_response(request: Request, *, invite: str = "", notice: str = "", error: str = ""):
-    """The gym page; `invite` only from the invitation form's own response, never an address."""
-    profile_id = m._profile_id(request)
-    if profile_id is None:
-        return RedirectResponse("/login?next=/gym", status_code=303)
-    owned = m.organisation_owned_by(profile_id)
-    return m.templates.TemplateResponse(
-        request=request, name="gym.html",
-        context={"request": request, "owned": owned,
-                 "members": m.organisation_members(int(owned["id"])) if owned else [],
-                 "seats": _gym_seats(request, int(owned["id"])) if owned else None,
-                 "memberships": [m for m in m.memberships_of(profile_id) if m["role"] != "owner"],
-                 "invite_url": (f"{m._public_base(request).rstrip('/')}/gym/invite/{invite}"
-                                if invite and m.re.fullmatch(r"[A-Za-z0-9_-]{20,100}", invite) else None),
-                 "notice": notice[:200], "error": error[:200]})
+@app.get("/gym")
+@app.get("/gym/invite/{token}")
+def gym_removed(request: Request):
+    return RedirectResponse("/camp", status_code=301)
 
 
 @app.post("/gym/create", dependencies=[Depends(m.require_csrf)])
-def gym_create(request: Request, name: str = Form(...)):
-    m._enforce_rate_limit(request, "gym-create", 5, 3600)
-    profile_id = m._profile_id(request)
-    account = m._account(request)
-    if profile_id is None or not account:
-        return RedirectResponse("/login?next=/gym", status_code=303)
-    if m.organisation_owned_by(profile_id):
-        return RedirectResponse("/gym", status_code=303)
-    name = name.strip()
-    if not name:
-        return RedirectResponse("/gym?" + m.urlencode({"error": "Give your gym a name."}), status_code=303)
-    m.create_organisation(profile_id, name)
-    m.record_security_event("gym_created", account_id=int(account["id"]), resource_type="organisation")
-    return RedirectResponse("/gym?" + m.urlencode({"notice": "Gym created. Invite your coaches and athletes."}),
-                            status_code=303)
-
-
 @app.post("/gym/invite", dependencies=[Depends(m.require_csrf)])
-def gym_invite(request: Request, email: str = Form(...), role: str = Form("athlete")):
-    m._enforce_rate_limit(request, "gym-invite", 40, 3600)
-    profile_id = m._profile_id(request)
-    account = m._account(request)
-    if profile_id is None or not account:
-        return RedirectResponse("/login?next=/gym", status_code=303)
-    owned = m.organisation_owned_by(profile_id)
-    if not owned:
-        raise HTTPException(404)
-    role = role if role in {"coach", "athlete"} else "athlete"
-    email = email.strip().lower()
-    if not m.re.fullmatch(r"[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}", email) or email == str(account.get("email") or "").lower():
-        return RedirectResponse("/gym?" + m.urlencode({"error": "Enter the person's email address."}), status_code=303)
-    # A coach place reads other people's reports, so it is safe only when the
-    # invited person can prove the address, which needs email to work.
-    if role == "coach" and m.email_settings_problem():
-        return RedirectResponse("/gym?" + m.urlencode(
-            {"error": "Coach invitations need email to be set up, so the coach can verify their address. "
-                      "Invite them as an athlete for now, or set up email first."}), status_code=303)
-    if role == "athlete" and not _gym_seats(request, int(owned["id"]))["can_add"]:
-        return RedirectResponse("/gym?" + m.urlencode(
-            {"error": "Every athlete seat on your plan is taken. Remove an athlete or an invitation first."}),
-            status_code=303)
-    token = m.session_token()
-    m.create_org_invite(int(owned["id"]), role, email, m.token_digest(token))
-    link = f"{m._public_base(request).rstrip('/')}/gym/invite/{token}"
-    what = ("If you join as an athlete, the gym's coaches can read your fight reports (not change them). "
-            if role == "athlete" else "As a coach you can read the reports of the gym's athletes. ")
-    sent = True
-    try:
-        m.deliver_email(email, f"Join {owned['name']} on WarriorIQ",
-                      f"{owned['name']} has invited you to join their gym on WarriorIQ as "
-                      f"{'a coach' if role == 'coach' else 'an athlete'}.\n\n{what}"
-                      f"You can leave at any time from Gym in your account.\n\nSee the invitation: {link}\n\n"
-                      f"It expires in 14 days. If you do not know this gym, ignore this email.")
-    except m.EmailNotSent:
-        sent = False
-    m.record_security_event("gym_invite_created", account_id=int(account["id"]), resource_type="organisation",
-                          resource_id=str(owned["id"]), metadata={"role": role, "emailed": sent})
-    notice = ("Invitation emailed. You can also send them this link yourself:" if sent
-              else "Email is not set up, so send them this link yourself:")
-    # Shown on this response, never in an address (see coaching_invite).
-    return _gym_response(request, invite=token, notice=notice)
-
-
-@app.get("/gym/invite/{token}", response_class=HTMLResponse)
-def gym_invite_page(request: Request, token: str):
-    invite = m.org_invite_by_token(m.token_digest(token))
-    if not invite:
-        raise HTTPException(404, GYM_INVITE_GONE)
-    profile_id = m._profile_id(request)
-    if profile_id is None:
-        return RedirectResponse(f"/login?next=/gym/invite/{token}", status_code=303)
-    account = m._account(request) or {}
-    return m.templates.TemplateResponse(
-        request=request, name="gym_invite.html",
-        context={"request": request, "token": token, "org_name": invite["org_name"], "role": invite["role"],
-                 "own_invite": int(invite["owner_profile_id"]) == profile_id,
-                 "wrong_account": invite["role"] == "coach" and str(account.get("email") or "").strip().lower()
-                 != str(invite.get("invite_email") or "").strip().lower(),
-                 "minor": invite["role"] == "athlete" and m.social.is_minor_account(m.get_account_by_profile(profile_id))})
-
-
 @app.post("/gym/invite/{token}/answer", dependencies=[Depends(m.require_csrf)])
-def gym_invite_answer(request: Request, token: str, answer: str = Form(...)):
-    m._enforce_rate_limit(request, "gym-invite-answer", 20, 3600)
-    invite = m.org_invite_by_token(m.token_digest(token))
-    if not invite:
-        raise HTTPException(404, GYM_INVITE_GONE)
-    profile_id = m._profile_id(request)
-    account = m._account(request)
-    if profile_id is None or not account:
-        return RedirectResponse(f"/login?next=/gym/invite/{token}", status_code=303)
-    accept = answer == "accept"
-    if accept and int(invite["owner_profile_id"]) == profile_id:
-        raise HTTPException(409, "This is your own gym.")
-    if accept and invite["role"] == "athlete" and m.social.is_minor_account(account):
-        raise HTTPException(403, "Under-18 accounts cannot join a gym as an athlete yet.")
-    # A coach's place reads other people's reports, so only the person it was
-    # sent to can take it: a forwarded or leaked link is not enough. (Joining
-    # as an athlete shares only the joiner's own fights.)
-    if accept and invite["role"] == "coach" and \
-            str(account.get("email") or "").strip().lower() != str(invite.get("invite_email") or "").strip().lower():
-        raise HTTPException(403, "This coach invitation was sent to a different email address. "
-                                 "Sign in with that account to accept it.")
-    # And proven theirs: anyone can sign up with an address they do not own
-    # while verification is optional, so matching text is not proof.
-    if accept and invite["role"] == "coach" and not account.get("email_verified_at"):
-        raise HTTPException(403, "Verify your email address first (Settings), then accept this coach invitation.")
-    if not m.answer_org_invite(int(invite["id"]), profile_id, accept):
-        raise HTTPException(404, GYM_INVITE_GONE)
-    m.record_security_event("gym_invite_accepted" if accept else "gym_invite_declined",
-                          account_id=int(account["id"]), resource_type="organisation",
-                          resource_id=str(invite["org_id"]), metadata={"role": invite["role"]})
-    notice = f"You joined {invite['org_name']}." if accept else "Invitation declined."
-    return RedirectResponse("/gym?" + m.urlencode({"notice": notice}), status_code=303)
-
-
 @app.post("/gym/members/{member_id}/end", dependencies=[Depends(m.require_csrf)])
-def gym_end_membership(request: Request, member_id: int):
-    profile_id = m._profile_id(request)
-    account = m._account(request)
-    if profile_id is None or not account or not m.end_org_membership(member_id, profile_id):
-        raise HTTPException(404)
-    m.record_security_event("gym_membership_ended", account_id=int(account["id"]), resource_type="org_member",
-                          resource_id=str(member_id))
-    return RedirectResponse("/gym?" + m.urlencode({"notice": "Done."}), status_code=303)
+def gym_form_removed(request: Request):
+    raise HTTPException(404)

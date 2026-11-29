@@ -375,6 +375,27 @@ class _ProgressSender:
         self._thread.join(timeout)
 
 
+# A network hiccup between this PC and the website failed the whole analysis:
+# one dropped connection while downloading the video or sending the finished
+# report back, and the person saw "RemoteWorkerError" (owner, 2026-11-30).
+# Both are now tried again after a short wait. A refusal (HTTP 4xx, or the run
+# no longer being this worker's) is never retried: it will not change.
+TRANSFER_RETRY_DELAYS = (5.0, 20.0)
+
+
+def _with_transfer_retries(action, what: str, sleep=time.sleep):
+    for attempt, delay in enumerate((*TRANSFER_RETRY_DELAYS, None), start=1):
+        try:
+            return action()
+        except WorkerRefused:
+            raise
+        except RemoteWorkerError as exc:
+            if delay is None or "HTTP 4" in str(exc):
+                raise
+            LOGGER.warning("%s failed (attempt %d), retrying in %.0fs: %s", what, attempt, delay, exc)
+            sleep(delay)
+
+
 def run_remote_claimed_job(client: RemoteWorkerClient, job: dict) -> None:
     from core.analyzer import analyze
 
@@ -394,7 +415,7 @@ def run_remote_claimed_job(client: RemoteWorkerClient, job: dict) -> None:
         with tempfile.TemporaryDirectory(prefix=f"warrioriq-{job_id}-") as temporary:
             video_path = Path(temporary) / f"fight{job.get('video_extension') or '.mp4'}"
             archive_path = Path(temporary) / "worker-result.zip"
-            client.download_video(job, video_path)
+            _with_transfer_retries(lambda: client.download_video(job, video_path), "Video download")
             if ownership_lost.is_set():
                 raise AnalysisRunLost(f"Analysis run {analysis_run_id} no longer owns {job_id}")
             if not output_dir.resolve().is_relative_to(OUTPUTS.resolve()):
@@ -410,7 +431,7 @@ def run_remote_claimed_job(client: RemoteWorkerClient, job: dict) -> None:
             if ownership_lost.is_set():
                 raise AnalysisRunLost(f"Analysis run {analysis_run_id} no longer owns {job_id}")
             _worker_result_archive(job_id, archive_path, analysis_run_id)
-            client.complete(job_id, analysis_run_id, archive_path)
+            _with_transfer_retries(lambda: client.complete(job_id, analysis_run_id, archive_path), "Result upload")
     except AnalysisRunLost:
         LOGGER.warning("Remote worker lost ownership of job %s; output was discarded", job_id)
     except Exception as exc:
