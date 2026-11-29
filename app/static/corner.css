@@ -129,6 +129,11 @@ main h2:not(.cg-h2) {
   font-size: 13px; font-weight: 600; }
 .auth-shot-tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--wiq-a); }
 @media (max-width: 900px) { .auth-shot { display: none; } }
+/* On a phone the form comes first: the promise chips pushed "Create account"
+   off the first screen (walkthrough, 2026-11-29). */
+@media (max-width: 700px) { .auth-copy .trust-checks { display: none; } }
+/* The "things left" line reads as a to-do, not small print. */
+.upload-validation:not([hidden]) { border-color: rgba(237, 185, 102, .5) !important; color: var(--wiq-warning) !important; font-weight: 600; }
 
 /* The tracked frames come as <picture> (templates/_picture.html, 2026-11-29);
    the wrapper takes no box of its own, so every rule written for the <img>

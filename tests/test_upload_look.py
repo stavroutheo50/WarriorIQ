@@ -44,3 +44,18 @@ def test_the_upload_box_invites_a_video_and_takes_a_dropped_one():
     assert "fileButton.addEventListener('drop'" in setup and "videoInput.dispatchEvent(new Event('change'" in setup
     picker = (root / "sports.html").read_text(encoding="utf-8")
     assert "'kickboxing': 'track-kickboxing'" in picker and "'mma': 'track-mma'" in picker
+
+
+def test_walkthrough_stuck_points_stay_fixed():
+    # Owner's novice walkthrough, 2026-11-29.
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "app"
+    setup = (root / "templates" / "analyze.html").read_text(encoding="utf-8")
+    # The reason a button is grey sits above the buttons, not under them.
+    assert setup.index('id="uploadValidation"') < setup.index('id="uploadStepNav"')
+    assert "suggested_fighter_name" in setup
+    report = (root / "templates" / "result.html").read_text(encoding="utf-8")
+    assert report.count(">Upload another video</a>") == 2
+    shared = (root / "static" / "corner.css").read_text(encoding="utf-8")
+    assert "@media (max-width: 700px) { .auth-copy .trust-checks { display: none; } }" in shared

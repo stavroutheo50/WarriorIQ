@@ -101,7 +101,7 @@
         <div class="field" data-upload-step="who">
           <label for="fighterName">Who is fighting?</label>
           <input class="field-input" id="fighterName" name="fighter_name" type="text"
-                 placeholder="Your name" maxlength="80" autocomplete="off" required>
+                 placeholder="Your first name" value="{{ suggested_fighter_name|default('') }}" maxlength="80" autocomplete="given-name" required>
           <p class="small muted">Asked once. Every fight you upload is filed against this name, which is what lets WarriorIQ show whether you are improving.</p>
         </div>
         {% else %}
@@ -168,8 +168,11 @@
       {% if request.state.external_ai_available %}
       </details>
       {% endif %}
-      <div class="upload-step-nav" id="uploadStepNav" hidden><button class="btn secondary" type="button" id="uploadStepBack">Back</button><button class="btn" type="button" id="uploadStepNext">Next </button></div>
+      {#- What is still missing, above the buttons, not under them (walkthrough,
+          2026-11-29): on a phone the grey button was on screen and the reason
+          for it was below the fold. -#}
       <p class="upload-validation" id="uploadValidation" role="status" aria-live="polite" hidden></p>
+      <div class="upload-step-nav" id="uploadStepNav" hidden><button class="btn secondary" type="button" id="uploadStepBack">Back</button><button class="btn" type="button" id="uploadStepNext">Next </button></div>
       {#- The server's own reason for refusing an upload, next to the button
           that retries it, plus the step that follows from it. It used to
           appear only in a strip pinned to the bottom of the window and a

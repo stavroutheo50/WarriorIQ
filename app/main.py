@@ -4870,6 +4870,11 @@ def _sport_context(request: Request, sport: str) -> dict:
         "single_fighter": (_request_plan(request) or {}).get("roster_limit") == 1,
         # Pre-selected in "Which fighter?" (audit 2026-10-14, #16).
         "main_fighter_id": _main_fighter_id(request),
+        # Filled into "Who is fighting?" from the account's own name, when it
+        # has one (walkthrough, 2026-11-29: Next stayed grey on an empty box).
+        "suggested_fighter_name": (
+            str((get_profile(int(_account(request)["profile_id"])) or {}).get("display_name") or "").strip()[:80]
+            if _account(request) else ""),
         "unobserved": sport_unobserved(sport),
         # Only offered when a provider is configured; see core/sport_check.py.
         "sport_check_enabled": sport_check.provider() is not None,
