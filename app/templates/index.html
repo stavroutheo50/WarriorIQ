@@ -36,14 +36,34 @@
         <ul class="cg-trust hx-trust">{% if not request.state.account %}<li>Free account</li>{% endif %}<li>Your footage stays private</li><li>Delete it any time</li></ul>
       </div>
     </div>
-    <div class="cg-shot">
-      <figure class="cg-shot-frame">
-        <img src="/static/home/hero-corners.jpg?v={{asset_version}}" width="1280" height="720" alt="An example fight: two kickboxers sparring in a ring, each with the skeleton WarriorIQ tracks drawn on, the fighter on the left in blue and the one on the right in red" fetchpriority="high" decoding="async">
+    <div class="cg-phone-wrap">
+      {#- The report as it looks on a phone: the real "Fix this first" card and
+          drill steps (core/report.py, core/drills.py) over a frame with
+          WarriorIQ's real tracking. An example of the layout, with no fight's
+          numbers in it (owner). -#}
+      <figure class="cg-phone" aria-label="Example of a WarriorIQ report on a phone">
+        <div class="cg-phone-screen">
+          <div class="cg-phone-bar"><span>Report</span><span class="cg-phone-pill">Kickboxing · K-1</span></div>
+          <div class="cg-phone-video"><img src="/static/home/hero-corners.jpg?v={{asset_version}}" width="1280" height="720" alt="An example fight: two kickboxers sparring in a ring, each with the skeleton WarriorIQ tracks drawn on, the fighter on the left in blue and the one on the right in red" fetchpriority="high" decoding="async"><span class="cg-phone-play" aria-hidden="true"></span></div>
+          <div class="cg-phone-progress" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+          <div class="cg-phone-card">
+            <span class="cg-phone-kicker">Fix this first</span>
+            <strong class="cg-phone-title">Hands home after you throw</strong>
+            <p>Your guard comes back late after combinations. Watch the moments on the skeleton replay.</p>
+            <span class="cg-phone-btn">Watch the moment</span>
+          </div>
+          <div class="cg-phone-card cg-phone-drill">
+            <span class="cg-phone-kicker">Your drill · Guard-return audit</span>
+            <ol><li><b>Set up</b> Partner on pads at punching range.</li><li><b>Do it</b> Two or three strikes, both hands home before you move.</li><li><b>Clean rep</b> Chin down, elbows in, before the tap arrives.</li></ol>
+          </div>
+        </div>
       </figure>
-      <p class="cg-credit">Example fight · real WarriorIQ tracking</p>
+      <p class="cg-credit">Example report · the skeletons are real WarriorIQ tracking</p>
     </div>
   </div>
 </section>
+<div class="cg-marquee" aria-hidden="true"><div class="cg-marquee-track">{% for _ in range(2) %}<span>Kickboxing</span><span>Boxing</span><span>Muay Thai</span><span>Taekwondo</span><span>MMA</span><span>K-1</span><span>Low Kick</span><span>Kick Light</span><span>Point Fighting</span><span>World Taekwondo</span><span>ITF</span>{% endfor %}</div></div>
+
 
 <section class="cg-band cg-ground cg-show" aria-labelledby="sportsTitle">
   {#- Every frame here is a real WarriorIQ pose-model result on licensed footage
@@ -79,7 +99,7 @@
   </div>
 </section>
 
-<section class="cg-band cg-deep" id="how-it-works" aria-labelledby="stepsTitle">
+<section class="cg-band cg-blue" id="how-it-works" aria-labelledby="stepsTitle">
   <div class="cg-wrap">
     <h2 id="stepsTitle" class="cg-h2 cg-center hx-reveal">Three steps. One phone.</h2>
     <ol class="cg-steps" data-motion-sequence="steps">

@@ -33,7 +33,8 @@
   --cg-display: "Archivo", "Arial Black", "Helvetica Neue", Arial, sans-serif;
   color: var(--cg-ink);
 }
-.cg h1, .cg h2, .cg h3 { font-family: var(--cg-display); font-stretch: 112%; text-transform: uppercase; }
+/* Headlines in normal capitals, tight (owner, 2026-11-26: calmer, more professional). */
+.cg h1, .cg h2, .cg h3 { font-family: var(--cg-display); font-stretch: 100%; text-transform: none; }
 
 /* The page runs edge to edge; each band keeps its content to one width. */
 .cg-band { width: 100vw; margin-left: calc(50% - 50vw); }
@@ -42,16 +43,18 @@
 .cg-hero + .cg-band .cg-wrap { padding-top: clamp(16px, 2vw, 24px); }
 .cg-wrap { width: min(1240px, calc(100% - 40px)); margin: 0 auto; padding: clamp(56px, 7vw, 88px) 0; box-sizing: border-box; }
 
-.cg-h2 { margin: 0; font-weight: 900; font-size: clamp(34px, 4.4vw, 60px); line-height: .95; letter-spacing: -.03em; text-wrap: balance; }
+.cg-h2 { margin: 0; font-weight: 800; font-size: clamp(32px, 3.8vw, 52px); line-height: 1; letter-spacing: -.04em; text-wrap: balance; }
 .cg-lead { margin: 0; font-size: 18px; line-height: 1.6; color: var(--cg-soft); max-width: 460px; text-wrap: pretty; }
 
 /* --- Hero ------------------------------------------------------------------ */
 .cg-hero { width: 100vw; margin-left: calc(50% - 50vw); }
 /* Words on the left, the example fight on the right; stacked on phones. */
 .cg-hero-grid { width: min(1240px, calc(100% - 40px)); margin: 0 auto; padding: clamp(20px, 3vw, 40px) 0 clamp(24px, 3vw, 40px);
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(28px, 4vw, 56px); }
+  display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: center; gap: clamp(28px, 4vw, 56px); }
 .cg-hero-copy { display: flex; flex-direction: column; align-items: center; text-align: center; gap: clamp(24px, 2.6vw, 32px); }
-.cg-title { margin: 0; font-weight: 900; font-size: clamp(32px, 3.4vw, 50px); line-height: .95; letter-spacing: -.03em; text-wrap: balance; }
+/* Beside the tall phone the words sit high, not centred, so the top of the page is never empty. */
+@media (min-width: 901px) { .cg-hero-copy { align-self: start; padding-top: clamp(48px, 9vw, 150px); } }
+.cg-title { margin: 0; font-weight: 800; font-size: clamp(40px, 4.6vw, 68px); line-height: .98; letter-spacing: -.045em; text-wrap: balance; }
 .cg-title span { display: block; }
 .cg-title .cg-title-blue { color: var(--cg-blue-light); }
 .cg-cta { display: flex; flex-direction: column; align-items: center; gap: 16px; }
@@ -60,11 +63,41 @@
 .cg-trust li { display: inline-flex; align-items: center; gap: 7px; }
 .cg-trust li::before { content: "\2713"; color: var(--cg-blue-light); font-weight: 800; }
 
-/* The example fight: both fighters in full view, WarriorIQ's real skeletons on them. */
-.cg-shot { margin: 0; }
-.cg-shot-frame { margin: 0; overflow: hidden; border: 1px solid var(--cg-line); border-radius: 24px; background: var(--cg-deep); }
-.cg-shot-frame img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
-.cg-credit { margin: 10px 4px 0; font-size: 12px; color: var(--cg-faint); text-align: right; }
+/* The report on a phone, over real tracking (index.html). */
+.cg-phone-wrap { display: flex; flex-direction: column; align-items: center; }
+.cg-phone { position: relative; width: min(340px, 100%); margin: 0; padding: 12px; border-radius: 48px; background: var(--cg-deep);
+  border: 1px solid rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .04), 0 40px 80px -30px rgba(0, 0, 0, .9); }
+.cg-phone::before { content: ""; position: absolute; top: 22px; left: 50%; z-index: 2; width: 96px; height: 26px; border-radius: 999px; background: var(--cg-deep); translate: -50% 0; }
+.cg-phone-screen { display: flex; flex-direction: column; gap: 10px; padding: 52px 14px 16px; border-radius: 37px; background: var(--cg-ground); overflow: hidden; text-align: left; }
+.cg-phone-bar { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 700; }
+.cg-phone-pill { padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, .07); font-size: 12px; font-weight: 600; color: var(--cg-soft); }
+.cg-phone-video { position: relative; border-radius: 16px; overflow: hidden; }
+.cg-phone-video img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: 60% 60%; }
+.cg-phone-play { position: absolute; left: 12px; bottom: 12px; width: 30px; height: 30px; border-radius: 50%; background: rgba(10, 15, 24, .6);
+  border: 1px solid rgba(255, 255, 255, .25); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.cg-phone-play::after { content: ""; position: absolute; left: 11px; top: 8px; border-left: 10px solid var(--wiq-text); border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+.cg-phone-progress { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.cg-phone-progress i { height: 3px; border-radius: 3px; background: rgba(255, 255, 255, .15); }
+.cg-phone-progress i.on { background: var(--cg-blue-light); }
+.cg-phone-card { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 18px; background: var(--cg-panel); border: 1px solid var(--cg-line); }
+.cg-phone-kicker { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--cg-blue-light); }
+.cg-phone-title { font-family: var(--cg-display); font-size: 20px; font-weight: 800; line-height: 1.1; letter-spacing: -.03em; }
+.cg-phone-card p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--cg-soft); }
+.cg-phone-btn { align-self: flex-start; margin-top: 4px; padding: 8px 14px; border-radius: 999px; background: var(--cg-blue); font-size: 13px; font-weight: 700; color: var(--wiq-text); }
+.cg-phone-drill ol { display: grid; gap: 6px; margin: 2px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.4; color: var(--cg-soft); }
+.cg-phone-drill b { color: var(--cg-ink); margin-right: 4px; }
+.cg-credit { margin: 14px 0 0; font-size: 12px; color: var(--cg-faint); text-align: center; }
+
+/* Sports and rulesets, sliding past under the hero. */
+.cg-marquee { width: 100vw; margin-left: calc(50% - 50vw); padding: 18px 0; overflow: hidden; background: var(--cg-blue); color: var(--wiq-text); }
+.cg-marquee-track { display: flex; width: max-content; gap: 0; }
+.cg-marquee span { display: inline-flex; align-items: center; font-family: var(--cg-display); font-weight: 800; font-size: clamp(22px, 2.4vw, 32px); letter-spacing: -.03em; white-space: nowrap; }
+.cg-marquee span::after { content: "\2726"; margin: 0 28px; font-size: .6em; opacity: .7; }
+
+/* One full-colour band, for rhythm. */
+.cg-band.cg-blue { background: var(--cg-blue); color: var(--wiq-text); }
+.cg-band.cg-blue .cg-steps p { color: rgba(255, 255, 255, .86); }
+.cg-band.cg-blue .cg-step-n { border-color: var(--wiq-text); background: var(--wiq-text); color: var(--cg-blue); }
 
 /* --- What it reads: four short cards ------------------------------------------ */
 .cg-reads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
@@ -96,7 +129,7 @@
 .cg-tile img { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; }
 /* A dark foot under the name only, so the picture itself stays clear. */
 .cg-tile::after { content: ""; position: absolute; inset: 55% 0 0; z-index: -1; background: linear-gradient(180deg, rgba(7, 11, 18, 0), rgba(7, 11, 18, .86)); }
-.cg-tile h3 { margin: 0 0 4px; line-height: 1.05; color: inherit; font-family: var(--cg-display); font-stretch: 112%; font-weight: 900; font-size: 22px; text-transform: uppercase; }
+.cg-tile h3 { margin: 0 0 4px; line-height: 1.05; color: inherit; font-family: var(--cg-display); font-weight: 800; font-size: 22px; letter-spacing: -.02em; }
 .cg-tile-xl h3 { font-size: clamp(26px, 2.6vw, 36px); }
 .cg-tile div > span { font-size: 14px; color: var(--glass-text-soft); }
 .cg-tile:hover { color: var(--cg-ink); }
@@ -144,7 +177,6 @@
   .cg-hero-grid { width: calc(100% - 32px); padding-top: 16px; gap: 24px; }
   .cg .btn.cg-btn { width: 100%; min-height: 68px; padding: 0 24px; font-size: 21px; }
   .cg-cta { align-self: stretch; }
-  .cg-shot-frame { border-radius: 18px; }
   .cg-reads { grid-template-columns: minmax(0, 1fr); }
   .cg-bento { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 210px; }
   .cg-tile, .cg-tile-xl, .cg-tile:nth-child(2), .cg-tile:nth-child(3), .cg-tile:nth-child(n+4) { grid-column: span 1; }
@@ -155,8 +187,12 @@
 @media (prefers-reduced-motion: no-preference) {
   .cg-hero-copy > * { animation: cg-rise .9s cubic-bezier(.16, 1, .3, 1) both; }
   .cg-hero-copy > :nth-child(2) { animation-delay: .1s; }
-  .cg-shot-frame img { animation: cg-settle 1.6s cubic-bezier(.16, 1, .3, 1) both; }
   .cg-credit { animation: cg-pop .7s cubic-bezier(.2, .9, .25, 1.1) .6s both; }
+  .cg-phone { animation: cg-phone-in 1.2s cubic-bezier(.16, 1, .3, 1) .15s both; }
+  .cg-phone-card { animation: cg-pop .7s cubic-bezier(.2, .9, .25, 1.1) both; }
+  .cg-phone-card:nth-of-type(1) { animation-delay: .7s; } .cg-phone-drill { animation-delay: .9s; }
+  .cg-marquee-track { animation: cg-marquee 40s linear infinite; }
+  .cg-marquee:hover .cg-marquee-track { animation-play-state: paused; }
   .cg-tile img { transition: transform 1s cubic-bezier(.16, 1, .3, 1); }
   .cg-tile { transition: border-color .35s ease; }
   .cg-tile:hover { border-color: rgba(90, 160, 255, .5); }
@@ -166,6 +202,7 @@
   .cg-reads li { transition: border-color .3s ease, transform .3s ease; }
   .cg-reads li:hover { border-color: rgba(90, 160, 255, .4); transform: translateY(-3px); }
 }
+@keyframes cg-phone-in { from { opacity: 0; transform: translateY(40px) rotate(2deg); } }
+@keyframes cg-marquee { to { transform: translateX(-50%); } }
 @keyframes cg-rise { from { opacity: 0; transform: translateY(18px); } }
-@keyframes cg-settle { from { opacity: 0; transform: scale(1.04); } }
 @keyframes cg-pop { from { opacity: 0; transform: translateY(8px) scale(.96); } }
