@@ -430,7 +430,7 @@ class PoseTracker:
         self._warmed = False
         # Seconds spent inside track(), split by step, for the report's
         # breakdown of where a frame's time goes. The analyser resets it.
-        self.timing = {"pose_model": 0.0, "appearance": 0.0}
+        self.timing = {"pose_model": 0.0, "appearance": 0.0, "tracker_association": 0.0, "camera_motion": 0.0}
         # Pose-model output computed ahead of tracking, keyed by
         # (source frame index, inference size). See prepare_detections.
         self._prepared: dict[tuple[int, int], tuple] = {}
@@ -664,6 +664,51 @@ class PoseTracker:
         self._prepared.clear()
         self.prepared_seconds_used = 0.0
 
+    _tracked_before = 0.0
+
+    def _instrument_tracker(self) -> None:
+        """Time the live tracker's update and its camera-motion step, once per tracker.
+
+        Measurement only, plus one optional setting: WARRIORIQ_GMC_DOWNSCALE
+        runs BoT-SORT's camera-motion estimate (sparse optical flow, on the
+        CPU) on a smaller copy of each frame. Unset, nothing about tracking
+        changes; it is for an A/B run on the analysis PC with the who-is-who
+        benchmark before it is ever made the default.
+        """
+        trackers = getattr(getattr(self.model, "predictor", None), "trackers", None)
+        if not trackers:
+            return
+        tracker = trackers[0]
+        if getattr(tracker, "_wiq_timed", False):
+            return
+        tracker._wiq_timed = True
+        self.timing.setdefault("tracker_association", 0.0)
+        self.timing.setdefault("camera_motion", 0.0)
+        gmc = getattr(tracker, "gmc", None)
+        if gmc is not None:
+            if SETTINGS.gmc_downscale:
+                gmc.downscale = max(1, int(SETTINGS.gmc_downscale))
+            apply = gmc.apply
+
+            def timed_apply(*args, **kwargs):
+                started = time.perf_counter()
+                try:
+                    return apply(*args, **kwargs)
+                finally:
+                    self.timing["camera_motion"] += time.perf_counter() - started
+            gmc.apply = timed_apply
+        update = tracker.update
+
+        def timed_update(*args, **kwargs):
+            started = time.perf_counter()
+            motion_before = self.timing["camera_motion"]
+            try:
+                return update(*args, **kwargs)
+            finally:
+                spent = time.perf_counter() - started
+                self.timing["tracker_association"] += spent - (self.timing["camera_motion"] - motion_before)
+        tracker.update = timed_update
+
     def _prepared_tracker(self):
         """The live tracker, when it can be fed prepared detections exactly as
         Ultralytics' own callback would feed it; otherwise None."""
@@ -704,9 +749,15 @@ class PoseTracker:
         else:
             result = self.model.track(frame, persist=True, tracker=SETTINGS.tracker,
                                       **self._track_kwargs(size))[0]
+        self._instrument_tracker()
         people = self.parse(result, frame)
         appearance_started = time.perf_counter()
-        self.timing["pose_model"] += appearance_started - started
+        # "pose_model" is the model alone: the tracker's own time, measured
+        # inside it (_instrument_tracker), is reported beside it (2026-11-30:
+        # 55 ms "pose model" per frame on a TensorRT engine was mostly not the model).
+        tracked = self.timing.get("tracker_association", 0.0) + self.timing.get("camera_motion", 0.0)
+        self.timing["pose_model"] += (appearance_started - started) - (tracked - self._tracked_before)
+        self._tracked_before = tracked
         # One batched pass for the whole frame, so the identity manager can
         # compare learned appearance instead of a colour histogram. See
         # core/reid.py for why the histogram is not enough here.
