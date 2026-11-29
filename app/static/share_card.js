@@ -63,16 +63,35 @@
     ctx.fillStyle = g; ctx.fill();
   }
 
+  // The fighter's own tracked pose (core/share_pose.py): a bare skeleton,
+  // no video, scaled to its own box (2026-11-29).
+  var BONES = [[5, 7], [7, 9], [6, 8], [8, 10], [5, 6], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16]];
+  function drawPose(ctx, pts, bx, by, size, color) {
+    if (!pts) return false;
+    function at(i) { return pts[i] ? [bx + pts[i][0] * size, by + pts[i][1] * size] : null; }
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = color; ctx.lineWidth = Math.max(6, size / 40);
+    BONES.forEach(function (bone) {
+      var a = at(bone[0]), b = at(bone[1]);
+      if (!a || !b) return;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    });
+    ctx.fillStyle = INK;
+    for (var i = 5; i < 17; i++) {
+      var p = at(i);
+      if (p) { ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(7, size / 34), 0, Math.PI * 2); ctx.fill(); }
+    }
+    var head = at(0) || at(1) || at(2);
+    if (head) { ctx.beginPath(); ctx.arc(head[0], head[1], size / 16, 0, Math.PI * 2); ctx.lineWidth = Math.max(6, size / 40); ctx.stroke(); }
+    return true;
+  }
+
   function draw(canvas, card, side) {
     var ctx = canvas.getContext("2d"), me = card.fighters[side] || { strikes: null, total: null, movement: [] };
     var other = side === "A" ? "B" : "A", x = 84, w = W - 2 * x;
+    // One flat navy, as the site (owner, 2026-11-25: no background glow).
     ctx.fillStyle = "#0a0f18"; ctx.fillRect(0, 0, W, H);
-    [[180, 360, "rgba(64,120,255,0.38)"], [W - 140, H - 520, "rgba(150,92,255,0.30)"], [W - 260, 700, "rgba(56,210,255,0.14)"]]
-      .forEach(function (light) {
-        var g = ctx.createRadialGradient(light[0], light[1], 0, light[0], light[1], 760);
-        g.addColorStop(0, light[2]); g.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      });
+    var pose = (card.poses || {})[side];
+    var poseColor = side === "A" ? "#5aa0ff" : "#ff5d68";
 
     // Header: the shield and the wordmark, as in the site's bar.
     ctx.textBaseline = "alphabetic";
@@ -92,6 +111,7 @@
       glass(ctx, x, y, w, h, 44);
       ctx.fillStyle = INK; ctx.font = font(800, 230); ctx.fillText(String(me.total), x + 48, y + 236);
       ctx.font = font(600, 44); ctx.fillStyle = MUTED; ctx.fillText("strikes thrown", x + 52, y + 300);
+      drawPose(ctx, pose, x + w - 330, y + 22, 290, poseColor);
       var row = y + 386;
       families.forEach(function (f) {
         ctx.font = font(700, 40); ctx.fillStyle = INK; ctx.fillText(PLURAL[f] || f, x + 52, row);
@@ -100,6 +120,12 @@
         row += 96;
       });
       y += h + 28;
+    } else if (pose) {
+      // No strike counts on the card: the tracked pose gets its own panel.
+      glass(ctx, x, y, w, 440, 44);
+      drawPose(ctx, pose, x + (w - 360) / 2, y + 24, 360, poseColor);
+      ctx.font = font(600, 30); ctx.fillStyle = MUTED; ctx.fillText("Tracked by WarriorIQ", x + 48, y + 410);
+      y += 468;
     }
 
     if (card.score) {

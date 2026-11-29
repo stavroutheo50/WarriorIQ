@@ -1333,6 +1333,17 @@ def update_weekly_email(account_id: int, enabled: bool) -> None:
         con.execute("UPDATE accounts SET weekly_email=? WHERE id=?", (int(bool(enabled)), int(account_id)))
 
 
+def unverified_account_ids_between(since: str, until: str) -> list[int]:
+    """Active accounts that signed up in [since, until) and never confirmed their email."""
+    init_db()
+    with connection() as con:
+        rows = con.execute(
+            "SELECT id FROM accounts WHERE email_verified_at IS NULL AND account_status='active' "
+            "AND email IS NOT NULL AND email<>'' AND created_at>=? AND created_at<? ORDER BY id",
+            (since, until)).fetchall()
+    return [int(row[0]) for row in rows]
+
+
 def new_account_ids_between(since: str, until: str) -> list[int]:
     """Active accounts that agreed to product emails and signed up in [since, until)."""
     init_db()
