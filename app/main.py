@@ -71,6 +71,7 @@ from core.config import (
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
 from core.release_validation import assess_end_to_end_validation, end_to_end_metadata
+from core.db import set_pinned_fighter
 from core.db import (check_email_verification_code, code_attempts_left, new_account_ids_between,
                      unverified_account_ids_between, update_weekly_email, weekly_email_account_ids)
 from core.db import (
@@ -116,9 +117,9 @@ from core.fight_presence import attach_plausibility
 from core.features import FEATURES
 from core.features import is_on as feature_is_on
 from core.features import status as feature_status
-from core.payments import comparison_rows as plan_comparison, roster_capacity, PLANS, allowance_column, allowance_text, cancel_subscription_at_period_end, create_checkout, effective_plan_key, plan_for_key, subscription_change, verify_webhook
+from core.payments import comparison_rows as plan_comparison, roster_capacity, PLANS, offered_plans, allowance_column, allowance_text, cancel_subscription_at_period_end, create_checkout, effective_plan_key, plan_for_key, subscription_change, verify_webhook
 from core.legal import LEGAL_DOCUMENTS, launch_readiness, resolve_document
-from core import feed, social, worker_alerts
+from core import social, worker_alerts
 from core.notifications import EmailNotSent, deliver_email, email_settings_problem, send_transactional_email
 from core.progress_insights import build_progress
 from core.progress_view import stage_view
@@ -4747,9 +4748,9 @@ def _home_sections() -> dict:
                                  validated=STRIKE_COUNTS_PRECISION_VALIDATED)
         measured[sport] = {"label": RULESET_SPORTS.get(sport, sport.replace("_", " ").title()),
                            "counted": _prose_list(policy.counted), "unobserved": _prose_list(sport_unobserved(sport))}
-    athlete = [(key, {**plan, "allowance": allowance_text(plan)}) for key, plan in PLANS.items()
+    athlete = [(key, {**plan, "allowance": allowance_text(plan)}) for key, plan in offered_plans().items()
                if plan.get("audience") == "athlete"]
-    coach_prices = [plan["price"] for plan in PLANS.values() if plan.get("audience") != "athlete"]
+    coach_prices = [plan["price"] for plan in offered_plans().values() if plan.get("audience") != "athlete"]
     return {"measured": measured, "summary_plans": athlete, "coach_from": coach_prices[0] if coach_prices else None,
             "payments_enabled": SETTINGS.payments_enabled}
 
@@ -8654,9 +8655,6 @@ def profile_page(request: Request, error: str = ""):
             "display_name": (_display_name(get_profile(profile_id), list_fights(profile_id))
                              if profile_id is not None else None),
             "minor": social.is_minor_account(_account(request)),
-            "follow_requests": list_follows(profile_id, direction="followers", status="pending") if profile_id is not None else [],
-            "followers": list_follows(profile_id, direction="followers") if profile_id is not None else [],
-            "following": list_follows(profile_id, direction="following") if profile_id is not None else [],
         },
     )
 
@@ -8705,7 +8703,9 @@ def athlete_page(request: Request, handle: str):
     viewer = _profile_id(request)
     if not social.is_discoverable(viewer_profile_id=viewer, profile=profile, minor=minor):
         raise HTTPException(404)
-    follow = follow_status(viewer, int(profile["id"])) if viewer is not None else None
+    # Following was removed (owner, 2026-11-30): it grants nothing any more,
+    # so a private profile is its owner's alone.
+    follow = None
     visible = social.can_view(viewer_profile_id=viewer, profile=profile, minor=minor, follow=follow)
     standing = None
     fights_analysed = 0
@@ -8729,7 +8729,7 @@ def athlete_page(request: Request, handle: str):
         context={
             "request": request, "athlete": profile, "visible": visible, "minor": minor,
             "is_owner": viewer is not None and int(viewer) == int(profile["id"]),
-            "follow": follow, "can_follow": social.can_follow(viewer_profile_id=viewer, profile=profile, minor=minor),
+            "follow": None, "can_follow": False,
             "signed_in": viewer is not None, "standing": standing, "fights_analysed": fights_analysed,
             "posts": posts,
             "counts": count_follows(int(profile["id"])),
@@ -8767,84 +8767,18 @@ def _athlete_search(viewer: int, query: str) -> list[dict]:
     return found
 
 
-@app.get("/feed", response_class=HTMLResponse)
-def feed_page(request: Request, q: str = ""):
-    """What the athletes this person follows have done, newest first.
-
-    Only accepted follows, and each athlete's page rules are applied again
-    here (core/social.py), so the feed never shows more than their profile
-    would: a profile made private keeps its approved followers, and a minor's
-    is shown to nobody.
-    """
-    viewer = _profile_id(request)
-    if viewer is None:
-        return RedirectResponse("/login?next=/feed", status_code=303)
-    items = []
-    following = list_follows(viewer, direction="following")
-    for person in following:
-        profile = get_profile(int(person["id"])) or {}
-        if not profile.get("handle"):
-            continue
-        minor = social.is_minor_account(get_account_by_profile(int(profile["id"])))
-        if not social.can_view(viewer_profile_id=viewer, profile=profile, minor=minor, follow="accepted"):
-            continue
-        who = {"name": profile.get("display_name") or profile["handle"], "handle": profile["handle"],
-               "photo": profile.get("photo_path")}
-        for share in list_profile_posts(int(profile["id"]), limit=FEED_POSTS_PER_ATHLETE):
-            card = _story_card(share["job_id"])
-            if card is not None:
-                items.append({"kind": "post", "at": share["on_profile_at"], "who": who, "sport": card["sport"],
-                              "url": f"/f/{share['token']}", "image": f"/f/{share['token']}/card.png"})
-        for item in feed.level_ups(list_points(int(profile["id"]))):
-            items.append({**item, "who": who})
-        for item in feed.streak_milestones(list_training_sessions(int(profile["id"]))):
-            items.append({**item, "who": who})
-    return templates.TemplateResponse(
-        request=request, name="feed.html",
-        context={"request": request, "items": feed.newest_first(items, FEED_ITEMS),
-                 "following_count": len(following),
-                 "query": q.strip()[:40],
-                 "search_results": _athlete_search(viewer, q),
-                 "own_handle": (get_profile(viewer) or {}).get("handle")},
-    )
+@app.get("/feed")
+def feed_page(request: Request):
+    """The Feed was removed (owner, 2026-11-30: nobody used following); old links go to Fight Camp."""
+    return RedirectResponse("/camp", status_code=301)
 
 
 @app.post("/athlete/{handle}/follow", dependencies=[Depends(require_csrf)])
-def follow_athlete(request: Request, handle: str):
-    viewer = _profile_id(request)
-    if viewer is None:
-        return RedirectResponse(f"/login?next=/athlete/{quote(handle)}", status_code=303)
-    _enforce_rate_limit(request, "follow", 60, 3600)
-    profile, minor = _social_target(handle)
-    if not social.can_follow(viewer_profile_id=viewer, profile=profile, minor=minor):
-        raise HTTPException(404)
-    request_follow(viewer, int(profile["id"]), accepted=social.effective_visibility(profile, minor) == "public")
-    return RedirectResponse(f"/athlete/{quote(profile['handle'])}", status_code=303)
-
-
 @app.post("/athlete/{handle}/unfollow", dependencies=[Depends(require_csrf)])
-def unfollow_athlete(request: Request, handle: str):
-    viewer = _profile_id(request)
-    if viewer is None:
-        return RedirectResponse("/login", status_code=303)
-    profile, _ = _social_target(handle)
-    remove_follow(viewer, int(profile["id"]))
-    return RedirectResponse(f"/athlete/{quote(profile['handle'])}", status_code=303)
-
-
 @app.post("/profile/followers/{follower_id}/{action}", dependencies=[Depends(require_csrf)])
-def answer_follower(request: Request, follower_id: int, action: str):
-    """Approve or decline a follow request, or remove an existing follower."""
-    owner = _profile_id(request)
-    if owner is None:
-        return RedirectResponse("/login?next=/profile", status_code=303)
-    if action == "approve":
-        accept_follow(follower_id, owner)
-    elif action in {"decline", "remove"}:
-        remove_follow(follower_id, owner)
-    else:
-        raise HTTPException(404)
-    return RedirectResponse("/profile#followers", status_code=303)
+def following_removed(request: Request):
+    """Following was removed (owner, 2026-11-30). Stored follows are kept, unused."""
+    raise HTTPException(404)
 
 
 @app.post("/athlete/{handle}/report", dependencies=[Depends(require_csrf)])
@@ -9038,6 +8972,10 @@ def _main_fighter_id(request: Request) -> int | None:
     if not roster:
         return None
     profile = get_profile(profile_id) or {}
+    # The fighter pinned to the top of Fight Camp (2026-11-30) comes first.
+    pinned = profile.get("pinned_fighter_id")
+    if pinned is not None and any(int(f["id"]) == int(pinned) for f in roster):
+        return int(pinned)
     own = " ".join(str(profile.get("display_name") or "").split()).casefold()
     named = next((f for f in roster if own and " ".join(str(f.get("name") or "").split()).casefold() == own), None)
     if named:
@@ -9046,6 +8984,44 @@ def _main_fighter_id(request: Request) -> int | None:
     if most is not None and any(int(f["id"]) == int(most) for f in roster):
         return int(most)
     return int(roster[0]["id"]) if len(roster) == 1 else None
+
+
+def _fighter_tabs(profile_id: int, fights: list[dict], requested: str = "", *,
+                 default_all: bool = False) -> dict | None:
+    """One tab per roster fighter, the pinned one first (owner, 2026-11-30).
+
+    None with fewer than two fighters: one person needs no tabs. `requested`
+    is the ?fighter= value ("all" for every fighter where that is allowed);
+    a fighter not on this roster is ignored, never shown.
+    """
+    roster = list_fighters(int(profile_id))
+    if len(roster) < 2:
+        return None
+    pinned = (get_profile(int(profile_id)) or {}).get("pinned_fighter_id")
+    counts = Counter(f.get("fighter_id") for f in fights)
+    ids = {int(f["id"]) for f in roster}
+    pinned = int(pinned) if pinned is not None and int(pinned) in ids else None
+    chosen = None
+    if requested.isdigit() and int(requested) in ids:
+        chosen = int(requested)
+    elif requested != "all" and not default_all:
+        chosen = pinned if pinned is not None else _athlete_fighter_id(fights)
+    ordered = sorted(roster, key=lambda f: (int(f["id"]) != pinned, str(f.get("name") or "").casefold()))
+    return {"selected": chosen, "pinned": pinned,
+            "fighters": [{"id": int(f["id"]), "name": f.get("name") or "Fighter", "fights": counts.get(int(f["id"]), 0),
+                          "pinned": int(f["id"]) == pinned, "selected": int(f["id"]) == chosen} for f in ordered]}
+
+
+@app.post("/fighters/{fighter_id}/pin", dependencies=[Depends(require_csrf)])
+def pin_fighter(request: Request, fighter_id: int, next: str = Form("/camp")):
+    """Put one roster fighter at the top of Fight Camp and the Fight library."""
+    profile_id = _profile_id(request)
+    if profile_id is None:
+        return RedirectResponse("/login", status_code=303)
+    if fighter_id not in {int(f["id"]) for f in list_fighters(profile_id)}:
+        raise HTTPException(404)
+    set_pinned_fighter(profile_id, fighter_id)
+    return RedirectResponse(_safe_next(next or "/camp"), status_code=303)
 
 
 def _athlete_fighter_id(fights: list[dict]) -> int | None:
@@ -9267,7 +9243,7 @@ def _is_solo_fight(fight: dict) -> bool:
 
 
 @app.get("/history", response_class=HTMLResponse)
-def history_page(request: Request, cancelled: str = "", deleted: str = ""):
+def history_page(request: Request, cancelled: str = "", deleted: str = "", fighter: str = ""):
     profile_id = _profile_id(request)
     fights = list_fights(profile_id) if profile_id is not None else []
     for fight in fights:
@@ -9289,6 +9265,11 @@ def history_page(request: Request, cancelled: str = "", deleted: str = ""):
         fight["duplicate_number"] = seen_uploads.get(key, 0) + 1
         seen_uploads[key] = fight["duplicate_number"]
     pending = _pending_jobs_for_owner(_owner_key(request)) if profile_id is not None else []
+    # Fighter tabs (owner, 2026-11-30): "All fighters" by default, the pinned
+    # fighter's tab first.
+    tabs = _fighter_tabs(profile_id, fights, fighter, default_all=True) if profile_id is not None else None
+    if tabs and tabs["selected"] is not None:
+        fights = [f for f in fights if f.get("fighter_id") == tabs["selected"]]
     return templates.TemplateResponse(
         request=request, name="history.html",
         context={"request": request, "fights": fights, "pending": pending,
@@ -9297,7 +9278,7 @@ def history_page(request: Request, cancelled: str = "", deleted: str = ""):
                  # Library filters (#33): the sports and rulesets actually present.
                  "filter_rulesets": sorted({f.get("ruleset") for f in fights if f.get("ruleset")}),
                  "filter_sports": sorted({_ruleset_sport(f.get("ruleset")) for f in fights if f.get("ruleset")}),
-                 "signed_in": profile_id is not None},
+                 "signed_in": profile_id is not None, "roster_tabs": tabs},
     )
 
 
@@ -9376,7 +9357,7 @@ def profile_media(request: Request, name: str):
     viewer = _profile_id(request)
     if viewer is None or int(viewer) != profile_id:
         minor = social.is_minor_account(get_account_by_profile(profile_id))
-        follow = follow_status(viewer, profile_id) if viewer is not None else None
+        follow = None                      # following removed, 2026-11-30
         if not (social.is_discoverable(viewer_profile_id=viewer, profile=profile, minor=minor)
                 and social.can_view(viewer_profile_id=viewer, profile=profile, minor=minor, follow=follow)):
             raise HTTPException(404)
@@ -9582,7 +9563,7 @@ def _first_report_page(request: Request):
 
 @app.get("/camp", response_class=HTMLResponse)
 def fight_camp_page(request: Request, error: str = "", name: str = "", session: str = "", redeem: str = "",
-                    full: str = ""):
+                    full: str = "", fighter: str = ""):
     """Fight Camp: missions from the latest fight, progress, and the squad.
 
     Progress (/dashboard) and the coach portal (/coach) were two pages about
@@ -9619,7 +9600,11 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
     # it charted every fight in the workspace: a teammate's 40% guard became
     # the athlete's "last fight" and the headline read -18 points. Fights with
     # no roster fighter (analysed before the roster existed) stay in.
-    athlete_id = _athlete_fighter_id(fights)
+    # One tab per roster fighter (owner, 2026-11-30): the one asked for, else
+    # the one pinned to the top, else the one most fights are filed under.
+    tabs = _fighter_tabs(profile_id, fights, fighter)
+    athlete_id = (tabs["selected"] if tabs and tabs["selected"] is not None
+                  else _athlete_fighter_id(fights))
     records = [record for record in _reports_for_profile(profile_id)
                if athlete_id is None or record.get("fighter_id") in (None, athlete_id)]
     default_fighter = profile.get("default_fighter", "A")
@@ -9666,11 +9651,14 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
         context={
             "request": request, "profile": profile, "signed_in": True, "progress": progress,
             "video_retention_days": SETTINGS.saved_video_retention_days,
-            "athlete_name": _athlete_name(profile, fights),
+            # The open tab's fighter, when there are tabs (2026-11-30).
+            "athlete_name": (next((f["name"] for f in tabs["fighters"] if f["selected"]), None)
+                             if tabs else None) or _athlete_name(profile, fights),
             "other_fighter_fights": other_fights,
             "assignments": assignments,
             "camp": camp,
             "recurring": recurring,
+            "roster_tabs": tabs,
             "standing": camp_standing(points, sessions, today),
             # The last 30, 60 and 90 days (app/progress_periods.py).
             "periods": period_summary(progress.get("points") or [], sessions),
@@ -10872,8 +10860,9 @@ def pricing_page(request: Request):
         request=request,
         name="pricing.html",
         context={
-            "request": request, "plans": PLANS,
-            # Seven cards cannot be compared on a phone; this can.
+            "request": request, "plans": offered_plans(),
+            # Four cards since 2026-11-30 (owner); retired plans stay valid
+            # for whoever holds them, but are not sold.
             "plan_comparison": plan_comparison(),
             # So a plan too small for this roster says so on the card, rather
             # than failing after somebody has committed to buying it.

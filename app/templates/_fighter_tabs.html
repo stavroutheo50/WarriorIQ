@@ -1,0 +1,16 @@
+{#- One tab per roster fighter (owner, 2026-11-30), the pinned fighter first.
+    `tabs` from app.main._fighter_tabs; `base` is the page's own address;
+    `with_all` adds "All fighters" (the Fight library). The open tab can be
+    pinned to the top of both pages. -#}
+{% macro fighter_tabs(tabs, base, with_all=false) %}
+{% if tabs %}
+<nav class="fighter-tabs" aria-label="Fighters">
+  {% if with_all %}<a class="fighter-tab{% if tabs.selected is none %} is-on{% endif %}" href="{{ base }}?fighter=all"{% if tabs.selected is none %} aria-current="page"{% endif %}>All fighters</a>{% endif %}
+  {% for f in tabs.fighters %}<a class="fighter-tab{% if f.selected %} is-on{% endif %}" href="{{ base }}?fighter={{ f.id }}"{% if f.selected %} aria-current="page"{% endif %}>{% if f.pinned %}<span class="fighter-tab-pin" aria-label="Pinned to the top">&#9733;</span>{% endif %}{{ f.name }}<small>{{ f.fights }}</small></a>{% endfor %}
+</nav>
+{% set open = tabs.fighters|selectattr('selected')|list %}
+{% if open and not open[0].pinned %}
+<form class="fighter-pin" method="post" action="/fighters/{{ open[0].id }}/pin"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="next" value="{{ base }}?fighter={{ open[0].id }}"><button class="text-link" type="submit">&#9733; Pin {{ open[0].name }} to the top</button></form>
+{% endif %}
+{% endif %}
+{% endmacro %}

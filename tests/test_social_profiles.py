@@ -82,30 +82,6 @@ def test_a_new_profile_is_private():
     assert (db.get_profile(profile_id) or {}).get("visibility") == "private"
 
 
-def test_following_a_public_athlete_is_immediate():
-    handle = _handle()
-    _, star = _athlete(handle, "public")
-    fan, fan_id = _athlete()
-    page = fan.get(f"/athlete/{handle}")
-    assert page.status_code == 200 and "training streak" in page.text
-    fan.post(f"/athlete/{handle}/follow")
-    assert db.follow_status(fan_id, star) == "accepted"
-
-
-def test_a_private_athlete_approves_followers_before_details_show():
-    handle = _handle()
-    owner, owner_id = _athlete(handle, "private")
-    fan, fan_id = _athlete()
-    page = fan.get(f"/athlete/{handle}")
-    assert "This profile is private" in page.text and "training streak" not in page.text and "Team X" not in page.text
-    fan.post(f"/athlete/{handle}/follow")
-    assert db.follow_status(fan_id, owner_id) == "pending"
-    assert "Waiting for your approval" in owner.get("/profile").text
-    owner.post(f"/profile/followers/{fan_id}/approve")
-    assert db.follow_status(fan_id, owner_id) == "accepted"
-    assert "training streak" in fan.get(f"/athlete/{handle}").text
-
-
 def test_a_minor_cannot_go_public_and_is_invisible_to_others():
     handle = _handle()
     kid, kid_id = _athlete(handle, "public", minor=True)
@@ -195,19 +171,6 @@ def test_a_posted_fight_shows_on_the_athletes_page_without_names():
     assert f"/f/{token}/card.png" not in stranger.get(f"/athlete/{handle}").text
 
 
-def test_a_private_athletes_posts_reach_approved_followers_only():
-    handle = _handle()
-    owner, owner_id = _athlete(handle, "private")
-    job_id = _shareable_fight(owner_id)
-    token = owner.post(f"/story/{job_id}/profile", data={"side": "A"}).json()["url"].rsplit("/", 1)[1]
-
-    fan, fan_id = _athlete()
-    assert f"/f/{token}" not in fan.get(f"/athlete/{handle}").text
-    fan.post(f"/athlete/{handle}/follow")
-    owner.post(f"/profile/followers/{fan_id}/approve")
-    assert f"/f/{token}/card.png" in fan.get(f"/athlete/{handle}").text
-
-
 def test_turning_off_the_fight_links_takes_the_post_down():
     handle = _handle()
     owner, owner_id = _athlete(handle, "public")
@@ -228,32 +191,16 @@ def test_nobody_posts_someone_elses_fight():
 
 # --- the feed -------------------------------------------------------------------------
 
-def test_the_feed_shows_followed_athletes_posts_and_levels():
-    handle = _handle()
-    owner, owner_id = _athlete(handle, "public")
-    token = owner.post(f"/story/{_shareable_fight(owner_id)}/profile", data={"side": "A"}).json()["url"].rsplit("/", 1)[1]
-    db.award_points(owner_id, 120, "session", "test-" + uuid.uuid4().hex)
 
-    fan, _ = _athlete()
-    assert f"/f/{token}" not in fan.get("/feed").text
-    fan.post(f"/athlete/{handle}/follow")
-    page = fan.get("/feed").text
-    assert f"/f/{token}/card.png" in page
-    assert "level 2" in page
-    assert "Giorgos" not in page
-
-
-def test_the_feed_needs_an_accepted_follow_on_a_private_profile():
-    handle = _handle()
-    owner, owner_id = _athlete(handle, "private")
-    token = owner.post(f"/story/{_shareable_fight(owner_id)}/profile", data={"side": "A"}).json()["url"].rsplit("/", 1)[1]
-    fan, fan_id = _athlete()
-    fan.post(f"/athlete/{handle}/follow")
-    assert f"/f/{token}" not in fan.get("/feed").text            # still a request
-    owner.post(f"/profile/followers/{fan_id}/approve")
-    assert f"/f/{token}/card.png" in fan.get("/feed").text
-
-
-def test_the_feed_asks_for_sign_in():
-    response = BrowserClient(main.app).get("/feed", follow_redirects=False)
-    assert response.status_code == 303 and "/login" in response.headers["location"]
+def test_the_feed_and_following_are_removed():
+    # Owner, 2026-11-30: "remove the feed... I can't follow anybody or nobody
+    # can follow me". Old links go to Fight Camp and the follow actions are gone.
+    client = BrowserClient(main.app)
+    response = client.get("/feed", follow_redirects=False)
+    assert response.status_code == 301 and response.headers["location"] == "/camp"
+    routes = {(route.path, method) for route in main.app.routes for method in getattr(route, "methods", set())}
+    for path in ("/athlete/{handle}/follow", "/athlete/{handle}/unfollow", "/profile/followers/{follower_id}/{action}"):
+        assert (path, "POST") in routes
+        assert next(r for r in main.app.routes if getattr(r, "path", "") == path).endpoint.__name__ == "following_removed"
+    base = (Path(__file__).resolve().parents[1] / "app" / "templates" / "base.html").read_text(encoding="utf-8")
+    assert 'href="/feed"' not in base

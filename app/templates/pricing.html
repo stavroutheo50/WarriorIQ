@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block head %}<link rel="stylesheet" href="/static/components.css?v={{asset_version}}">{% endblock %}
 {% block title %}Plans · WarriorIQ{% endblock %}
-{% block description %}Compare WarriorIQ Starter, Athlete, Athlete Pro and Gym fight-analysis plans.{% endblock %}
+{% block description %}Compare WarriorIQ's four plans: Starter, Athlete, Coach 5 and Gym.{% endblock %}
 {% block content %}
 <header class="pricing-hero">
   <div class="eyebrow">WarriorIQ plans</div>
@@ -59,7 +59,7 @@
     of three wide cards over four narrow ones, which read as uneven. Each row
     now has a heading, and its cards are all the same width. -#}
 {% macro plan_card(key, plan) %}
-  <section class="card pricing-card {% if key == 'athlete_pro' %}featured{% elif key == 'gym' %}gym-featured{% endif %}" id="plan-{{key}}" data-plan="{{key}}">
+  <section class="card pricing-card {% if key == 'athlete' %}featured{% elif key == 'gym' %}gym-featured{% endif %}" id="plan-{{key}}" data-plan="{{key}}">
     {#- A blank banner on cards without a highlight keeps every price in a row
         at the same height (visual audit, 2026-11-24). -#}
     {% if plan.highlight %}<div class="plan-banner">{{plan.highlight}}</div>{% else %}<div class="plan-banner is-blank" aria-hidden="true"></div>{% endif %}

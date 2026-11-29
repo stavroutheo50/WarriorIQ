@@ -29,7 +29,7 @@ def test_the_current_limits_are_still_per_day():
             assert rule["period"] == "unlimited"
         else:
             assert rule == {"period": "day", "amount": plan["daily_limit"]}, key
-    assert payments.PLANS["athlete"]["limit_label"] == "3 analyses every day"
+    assert payments.PLANS["athlete"]["limit_label"] == "10 analyses every day"  # owner, 2026-11-30
 
 
 def test_a_plan_can_count_per_month_or_in_video_minutes():

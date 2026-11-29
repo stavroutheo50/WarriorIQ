@@ -53,25 +53,28 @@ PLANS = {
         "stripe_price_id": "",
         "mode": "none",
     },
+    # Owner, 2026-11-30: four plans, not seven. Athlete is what Athlete Pro
+    # was - ten analyses a day and the complete report - at Athlete's price.
     "athlete": {
         "label": "Athlete",
         "price": "€9.99",
         "period": "per month",
-        "description": "For athletes reviewing training and competition every day.",
-        "limit_label": "3 analyses every day",
-        "report_label": "Expanded report",
-        "feature_spec": [DAILY, "Expanded performance report",
-                         ("scoring", "Scorecard and core coaching", "Core coaching"), MOMENTS,
-                         "Private report sharing"],
-        "daily_limit": 3,
+        "description": "The complete WarriorIQ experience for active competitors.",
+        "limit_label": "10 analyses every day",
+        "report_label": "Complete report",
+        "feature_spec": [DAILY, "Complete performance analysis", "Full coach report and training plan",
+                         ("illegal_moves", "Full evidence replay and legality review", "Full skeleton replay"),
+                         ("strike_counts", "Fight comparisons and corrections", "Fight comparisons")],
+        "daily_limit": 10,
         "monthly_limit": None,
         "unlimited": False,
-        "report_tier": "expanded",
-        "evidence_limit": 8,
-        "coaching_items": 2,
-        "training_items": 2,
+        "report_tier": "full",
+        "evidence_limit": None,
+        "coaching_items": None,
+        "training_items": None,
         "can_share": True,
-        "can_correct": False,
+        "can_correct": True,
+        "highlight": "Best value",
         "credits": 0,
         "roster_limit": 1,
         "audience": "athlete",
@@ -79,6 +82,9 @@ PLANS = {
         "mode": "subscription",
     },
     "athlete_pro": {
+        # No longer offered (owner, 2026-11-30). Kept so an account that
+        # already holds it - by subscription or an admin grant - keeps it.
+        "retired": True,
         "label": "Athlete Pro",
         "price": "€24.99",
         "period": "per month",
@@ -142,6 +148,9 @@ PLANS = {
         "mode": "subscription",
     },
     "coach_15": {
+        # No longer offered (owner, 2026-11-30). Kept so an account that
+        # already holds it - by subscription or an admin grant - keeps it.
+        "retired": True,
         "label": "Coach 15",
         "price": "€54.99",
         "period": "per month",
@@ -174,6 +183,9 @@ PLANS = {
         "mode": "subscription",
     },
     "coach_30": {
+        # No longer offered (owner, 2026-11-30). Kept so an account that
+        # already holds it - by subscription or an admin grant - keeps it.
+        "retired": True,
         "label": "Coach 30",
         "price": "€74.99",
         "period": "per month",
@@ -198,12 +210,12 @@ PLANS = {
     },
     "gym": {
         "label": "Gym",
-        "price": "€89.99",
+        "price": "€69.99",
         "period": "per month",
         "description": "The unlimited WarriorIQ suite for busy gyms and fight teams.",
         "limit_label": "Unlimited fighters",
         "report_label": "Complete report",
-        "feature_spec": [DAILY, "Everything in Coach 30", "Complete reports for every fight", "Coach assignments and private sharing", "Saved fight library and comparisons", "Priority gym onboarding"],
+        "feature_spec": [DAILY, "Everything in Coach 5", "Complete reports for every fight", "Coach assignments and private sharing", "Saved fight library and comparisons", "Priority gym onboarding"],
         "daily_limit": None,
         "monthly_limit": None,
         "unlimited": True,
@@ -237,6 +249,12 @@ PLANS = {
 ALLOWANCE_PERIODS = ("day", "month", "video_minutes")
 DEFAULT_ALLOWANCE_PERIOD = os.getenv("WARRIORIQ_ALLOWANCE_PERIOD", "day").strip().lower()
 
+
+
+
+def offered_plans() -> dict:
+    """The plans on sale: Starter, Athlete, Coach 5 and Gym (owner, 2026-11-30)."""
+    return {key: plan for key, plan in PLANS.items() if not plan.get("retired")}
 
 def allowance(plan: dict) -> dict:
     """{"period": "day" | "month" | "video_minutes" | "unlimited" | "unavailable", "amount": n}."""
@@ -529,7 +547,7 @@ def plans_for(audience: str) -> list[tuple[str, dict]]:
     rather than a catalogue with half of it irrelevant.
     """
     wanted = "coach" if str(audience).strip().lower() == "coach" else "athlete"
-    return [(key, plan) for key, plan in PLANS.items() if plan.get("audience") == wanted]
+    return [(key, plan) for key, plan in offered_plans().items() if plan.get("audience") == wanted]
 
 
 # What "Complete report" and friends are called in one word, for a table cell
@@ -554,7 +572,7 @@ def comparison_rows() -> list[dict]:
     different quantities.
     """
     rows = []
-    for key, plan in PLANS.items():
+    for key, plan in offered_plans().items():
         unlimited = bool(plan.get("unlimited"))
         roster = plan.get("roster_limit")
         rows.append({

@@ -41,8 +41,8 @@ class PlanFeatureTests(unittest.TestCase):
 
     def test_switched_on_they_come_from_the_plan_limits(self):
         self.assertIn("3 verified key moments", _features(True, "free"))
-        self.assertIn("Up to 8 verified key moments", _features(True, "athlete"))
-        self.assertIn("Scorecard and core coaching", _features(True, "athlete"))
+        # Athlete is Athlete Pro's offer at Athlete's price since 2026-11-30.
+        self.assertIn("Full evidence replay and legality review", _features(True, "athlete"))
         self.assertIn("Full evidence replay and legality review", _features(True, "coach_5"))
 
 
@@ -54,7 +54,7 @@ class PricingPageTests(unittest.TestCase):
 
         page = TestClient(webapp.app).get("/pricing?audience=coach").text
         self.assertNotIn("No video filename shown", page)
-        for feature in payments.PLANS["coach_15"]["features"]:
+        for feature in payments.PLANS["coach_5"]["features"]:
             self.assertIn(feature, page)
 
 

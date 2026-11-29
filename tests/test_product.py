@@ -584,9 +584,9 @@ class AccountAndProductIntegrationTests(unittest.TestCase):
         today = datetime(2026, 8, 24, 12, tzinfo=timezone.utc)
         athlete = register("daily@example.com", "Strong-Local-Password")
         database.apply_checkout_event("evt-athlete", "checkout.session.completed", athlete["id"], "athlete", 0)
-        for index in range(3):
+        for index in range(10):          # ten a day since 2026-11-30 (owner)
             self.assertTrue(database.reserve_analysis(athlete["id"], f"athlete-{index}", today))
-        self.assertFalse(database.reserve_analysis(athlete["id"], "athlete-4", today))
+        self.assertFalse(database.reserve_analysis(athlete["id"], "athlete-11", today))
         self.assertTrue(database.reserve_analysis(athlete["id"], "athlete-tomorrow", today + timedelta(days=1)))
 
         # The Coach plan was withdrawn. A subscriber still carrying that key
@@ -731,17 +731,19 @@ class AccountAndProductIntegrationTests(unittest.TestCase):
         self.assertNotIn("checkout disabled</span>", pricing)
         self.assertNotIn("Private beta onboarding</span>", pricing)
         self.assertIn("1 analysis per day", pricing)
-        self.assertIn("3 analyses per day", pricing)
         self.assertIn("10 analyses per day", pricing)
         # Every plan is on one page: two tabs meant a coach had to find a tab
         # before finding a plan, and anyone on the wrong one thought the rest
         # did not exist.
         self.assertIn("Unlimited fight analyses", pricing)
         self.assertIn("Unlimited fighters", pricing)
-        for key in ("free", "athlete", "athlete_pro", "coach_5", "coach_15", "coach_30", "gym"):
+        # Four plans since 2026-11-30 (owner); the others are no longer sold.
+        for key in ("free", "athlete", "coach_5", "gym"):
             self.assertIn(f'data-plan="{key}"', pricing)
-        self.assertIn("€89.99", pricing)
-        self.assertIn('class="plan-banner">Most analyses', pricing)
+        for key in ("athlete_pro", "coach_15", "coach_30"):
+            self.assertNotIn(f'data-plan="{key}"', pricing)
+        self.assertIn("€69.99", pricing)
+        self.assertIn('class="plan-banner">Best value', pricing)
 
     def _sign_in(self, email="uploader@example.com"):
         """Analysis is account-only, so upload tests need a signed-in browser."""
@@ -2171,8 +2173,9 @@ class PlanRosterLimitTests(unittest.TestCase):
 
         athlete = [key for key, _ in plans_for("athlete")]
         coach = [key for key, _ in plans_for("coach")]
-        self.assertEqual(athlete, ["free", "athlete", "athlete_pro"])
-        self.assertEqual(coach, ["coach_5", "coach_15", "coach_30", "gym"])
+        # Four plans on sale since 2026-11-30 (owner).
+        self.assertEqual(athlete, ["free", "athlete"])
+        self.assertEqual(coach, ["coach_5", "gym"])
         self.assertFalse(set(athlete) & set(coach), "a plan is offered to both audiences")
 
 
@@ -2229,7 +2232,7 @@ class AccountTypeChoiceTests(unittest.TestCase):
         self._save("coach")
         self.assertEqual(database.get_profile(self.profile)["account_type"], "coach")
         pricing = self.client.get("/pricing").text
-        for key in ("free", "athlete_pro", "coach_5", "gym"):
+        for key in ("free", "athlete", "coach_5", "gym"):
             self.assertIn(f'data-plan="{key}"', pricing)
 
     def test_switching_back_keeps_the_roster(self):
