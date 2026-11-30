@@ -117,7 +117,9 @@
 /* Sports and rulesets, sliding past under the hero. */
 .cg-marquee { width: 100vw; margin: 8px 0 0 calc(50% - 50vw); padding: 10px 0; overflow: hidden; background: var(--cg-blue); color: var(--wiq-text); }
 .cg-marquee-track { display: flex; width: max-content; gap: 0; }
-.cg-marquee span { display: inline-flex; align-items: center; font-family: var(--cg-display); font-weight: 800; font-size: clamp(16px, 1.6vw, 22px); letter-spacing: -.02em; white-space: nowrap; }
+/* 19px at least: white on the brand blue is 4.17:1, which passes as large bold text (18.7px+) but
+   not at the 16px phones had (Lighthouse, 2026-11-30). The blue stays the brand blue. */
+.cg-marquee span { display: inline-flex; align-items: center; font-family: var(--cg-display); font-weight: 800; font-size: clamp(19px, 1.6vw, 22px); letter-spacing: -.02em; white-space: nowrap; }
 .cg-marquee span::after { content: "\2726"; margin: 0 28px; font-size: .6em; opacity: .7; }
 
 /* One full-colour band, for rhythm. */

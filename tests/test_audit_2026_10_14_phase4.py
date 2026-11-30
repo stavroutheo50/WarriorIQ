@@ -193,7 +193,7 @@ def test_targets_come_from_the_reference_line_not_plus_eight_points():
     from core.metric_catalog import BALANCE_WEAKNESS
 
     goal, show = metric_goal("balance_index", 0.30)
-    assert goal == BALANCE_WEAKNESS and show(goal) == "48.0%"
+    assert goal == BALANCE_WEAKNESS and show(goal) == "48%"
     assert metric_goal("balance_index", 0.70)[0] is None          # already past the line
     assert metric_goal("guard_index", 0.073)[0] is None           # experimental
     assert metric_goal("ring_center_control", 0.40)[0] is None    # no reference range

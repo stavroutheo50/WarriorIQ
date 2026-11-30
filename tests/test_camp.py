@@ -142,15 +142,15 @@ class MissionProgressTests(unittest.TestCase):
     # reference line (core.metric_catalog.reference_target): balance's is 48%.
     def test_the_bar_runs_from_the_measured_number_to_the_plans_goal(self):
         bar = mission_progress("balance_index", 0.30)
-        self.assertEqual((bar["label"], bar["before"], bar["goal"]), ("Balance", "30.0%", "48.0%"))
+        self.assertEqual((bar["label"], bar["before"], bar["goal"]), ("Balance", "30%", "48%"))
         self.assertEqual((bar["fill"], bar["after"], bar["improved"]), (0, None, None),
                          "nothing is filled before a fight has measured it")
 
     def test_a_later_fight_fills_it_with_what_it_measured(self):
         bar = mission_progress("balance_index", 0.30, {"after": 0.39, "improved": True})
-        self.assertEqual((bar["after"], bar["fill"], bar["improved"]), ("39.0%", 50, True))
+        self.assertEqual((bar["after"], bar["fill"], bar["improved"]), ("39%", 50, True))
         worse = mission_progress("balance_index", 0.30, {"after": 0.25, "improved": False})
-        self.assertEqual((worse["after"], worse["fill"], worse["improved"]), ("25.0%", 0, False))
+        self.assertEqual((worse["after"], worse["fill"], worse["improved"]), ("25%", 0, False))
         past = mission_progress("balance_index", 0.30, {"after": 0.60, "improved": True})
         self.assertEqual(past["fill"], 100)
 

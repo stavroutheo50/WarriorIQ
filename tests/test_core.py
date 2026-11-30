@@ -90,13 +90,13 @@ class ProductFoundationTests(unittest.TestCase):
         self.assertTrue(plan_a)
         self.assertTrue(plan_b)
         self.assertNotEqual(plan_a, plan_b)
-        self.assertIn("5.0%", plan_a[0]["goal"])
+        self.assertIn("5%", plan_a[0]["goal"])
         # Guard is experimental, so the plan sets no number target for it
         # (audit 2026-10-14, #28); it used to be "5.0% to 13.0%".
-        self.assertNotIn("13.0%", plan_a[0]["goal"])
+        self.assertNotIn("13%", plan_a[0]["goal"])
         self.assertIn("No number target", plan_a[0]["goal"])
         # Balance 44% is under its 48% reference line: that is the target.
-        self.assertIn("48.0%", plan_b[0]["goal"])
+        self.assertIn("48%", plan_b[0]["goal"])
 
     def test_legacy_low_overlap_referee_track_is_invalidated_despite_high_coverage(self):
         metric = self._pose_metrics(.4, .7, .6)
