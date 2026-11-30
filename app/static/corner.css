@@ -187,3 +187,20 @@ picture { display: contents; }
   .fight-meta { gap: 2px 14px; }
   .fight-meta span { padding-right: 0; border-right: 0; }
 }
+
+/* A drill, the same on the report and in Fight Camp (2026-11-30): its level
+   ladder, the rounds to do, and what was set for this fighter. */
+.drill-ladder { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 0 14px; padding: 0; list-style: none; counter-reset: rung; }
+.drill-ladder li { counter-increment: rung; position: relative; padding: 9px 6px 8px; border-radius: 10px; text-align: center; font-size: 13px; font-weight: 700;
+  color: var(--glass-text-soft); border: 1px solid var(--wiq-line-soft); background: var(--wiq-canvas); }
+.drill-ladder li::before { content: counter(rung); display: block; font-size: 12px; opacity: .7; }
+.drill-ladder li.is-done { border-color: var(--wiq-a); color: var(--wiq-text); }
+.drill-ladder li.is-here { border-color: var(--wiq-a); background: var(--wiq-a); color: var(--wiq-ink-on-bright); }
+.drill-do { margin: 0 0 14px; padding: 14px 16px; border-radius: 14px; border-left: 4px solid var(--wiq-a); background: var(--wiq-canvas); }
+.drill-do span, .drill-set-for > span { display: block; margin-bottom: 4px; color: var(--wiq-a) !important; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.drill-do p { margin: 0; font-size: 18px; line-height: 1.45; color: var(--wiq-text); }
+.drill-set-for { margin: 0 0 12px; }
+.drill-set-for ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.drill-set-for li { position: relative; padding-left: 26px; color: var(--wiq-text); font-size: 15px; line-height: 1.45; }
+.drill-set-for li::before { content: "\2713"; position: absolute; left: 0; top: 0; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; color: var(--wiq-ink-on-bright); background: var(--wiq-success); }

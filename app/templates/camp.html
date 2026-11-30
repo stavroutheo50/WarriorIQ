@@ -20,9 +20,9 @@
     <h3>{{ card.title }}</h3>
     {% if card.why %}<p class="muted">Why: {{ card.why }}</p>{% endif %}
     {% if card.assignment is none %}
-      {% if card.level %}<p class="mission-level"><span class="stage-pill">{{ card.level }} level</span></p>{% endif %}
-      {% if card.detail %}<p><strong>Do:</strong> {{ card.detail }}</p>{% endif %}
-      {% for note in card.notes|default([], true) %}<p class="mission-note">{{ note }}</p>{% endfor %}
+      {% if card.level %}<ol class="drill-ladder" aria-label="Level: {{ card.level }}">{% for step in ['Foundation', 'Build', 'Sharpen'] %}<li class="{% if step == card.level %}is-here{% elif loop.index0 < ['Foundation', 'Build', 'Sharpen'].index(card.level) %}is-done{% endif %}"{% if step == card.level %} aria-current="step"{% endif %}>{{ step }}</li>{% endfor %}</ol>{% endif %}
+      {% if card.detail %}<div class="drill-do"><span>Do this</span><p>{{ card.detail }}</p></div>{% endif %}
+      {% if card.notes %}<div class="drill-set-for"><span>Set for you</span><ul>{% for note in card.notes %}<li>{{ note }}</li>{% endfor %}</ul></div>{% endif %}
       {% if card.target %}<p class="mission-target"><strong>Target next fight:</strong> {{ card.target }}</p>{% endif %}
     {% elif card.detail %}<p class="muted">{{ card.detail }}</p>{% endif %}
     {#- The steps of the drill, set for this fighter (core/drills.py): "how do I
