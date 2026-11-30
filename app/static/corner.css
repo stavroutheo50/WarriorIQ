@@ -176,3 +176,11 @@ picture { display: contents; }
 .pricing-groups .pricing-card { padding: 18px !important; border-radius: 22px; }
 .pricing-groups .pricing-card .plan-price { font-size: 30px !important; margin: 6px 0 2px; }
 .pricing-groups .pricing-card .btn { min-height: 42px; }
+
+/* Fight library cards on a phone (2026-11-30): the details row wraps, and each
+   line ended in a hanging divider ("MMA (standing exchanges) |"). Spacing
+   separates the parts instead, as the home page's guides row does. */
+@media (max-width: 620px) {
+  .fight-meta { gap: 2px 14px; }
+  .fight-meta span { padding-right: 0; border-right: 0; }
+}

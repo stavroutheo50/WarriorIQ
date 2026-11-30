@@ -508,7 +508,10 @@ document.querySelectorAll('.session-upload').forEach(form=>{
 // y-axis is percent from 0 to 100 so two fights' heights mean the same thing,
 // each point is labelled, and the x-axis gives each fight's date.
 const fmtDate=s=>{const t=new Date(s);return isNaN(t)?'':t.toLocaleDateString(undefined,{day:'numeric',month:'short'})};
-if(values.length){const w=640,h=230,left=46,right=20,top=20,bottom=40,x=i=>left+(values.length===1?(w-left-right)/2:i*(w-left-right)/(values.length-1));
+// Drawn at the width it is shown at (2026-11-30): a 640-wide drawing shrunk onto a
+// phone made every label about 7px tall. 640 when the width cannot be read yet.
+const w=Math.max(300,Math.round(svg.getBoundingClientRect().width)||640);svg.setAttribute('viewBox',`0 0 ${w} 230`);
+if(values.length){const h=230,left=46,right=20,top=20,bottom=40,x=i=>left+(values.length===1?(w-left-right)/2:i*(w-left-right)/(values.length-1));
   // The scale follows the data (walkthrough, 2026-11-16): 4-9% on a 0-100%
   // axis was a flat line along the floor. Padded, rounded to whole percents,
   // never outside 0-100%; the axis labels say what range is shown.
@@ -517,10 +520,10 @@ if(values.length){const w=640,h=230,left=46,right=20,top=20,bottom=40,x=i=>left+
   const y=v=>h-bottom-Math.max(0,Math.min(1,(v-lo)/span))*(h-top-bottom);
   for(const tick of [0,.25,.5,.75,1].map(f=>lo+f*span)){const yy=y(tick);svg.insertAdjacentHTML('beforeend',`<line x1="${left}" y1="${yy}" x2="${w-right}" y2="${yy}" class="chart-grid"/><text x="${left-8}" y="${yy+4}" text-anchor="end" class="chart-axis">${(tick*100).toFixed(span<.08?1:0)}%</text>`)}
   svg.insertAdjacentHTML('beforeend',`<polyline points="${values.map(p=>`${x(p.i)},${y(p.v)}`).join(' ')}" class="chart-line"/>`);
-  const every=Math.max(1,Math.ceil(values.length/6));
+  const every=Math.max(1,Math.ceil(values.length/(w<500?4:6)));
   values.forEach((p,k)=>{svg.insertAdjacentHTML('beforeend',`<circle cx="${x(p.i)}" cy="${y(p.v)}" r="5" class="chart-point"><title>${metricLabel}: ${(p.v*100).toFixed(0)}% · ${fmtDate(p.d)}</title></circle>`);
     if(k%every===0||k===values.length-1){svg.insertAdjacentHTML('beforeend',`<text x="${x(p.i)}" y="${y(p.v)-10}" text-anchor="middle" class="chart-value">${(p.v*100).toFixed(0)}%</text><text x="${x(p.i)}" y="${h-bottom+20}" text-anchor="middle" class="chart-axis">${fmtDate(p.d)}</text>`)}});
-}else svg.insertAdjacentHTML('beforeend','<text x="320" y="120" text-anchor="middle" class="chart-empty">No supported movement trend yet</text>');</script>{% endif %}{% if profile %}<script nonce="{{ request.state.csp_nonce }}">
+}else svg.insertAdjacentHTML('beforeend',`<text x="${w/2}" y="120" text-anchor="middle" class="chart-empty">No supported movement trend yet</text>`);</script>{% endif %}{% if profile %}<script nonce="{{ request.state.csp_nonce }}">
 (()=>{
   // Filing was a full-page POST and reload, so choosing a fighter on row 12 of
   // a 15-row table threw the reader back to the top with nothing saying what
