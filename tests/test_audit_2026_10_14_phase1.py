@@ -64,7 +64,8 @@ def test_live_page_renders_the_stage_view_not_the_job_percentage():
     template = (ROOT / "app" / "templates" / "progress.html").read_text(encoding="utf-8")
     assert "Of the whole job" not in template
     assert "$('analysisCursor').textContent=view.cursor" in template
-    assert "$('stageCaption').textContent=`Step ${view.step} of ${view.steps} · ${view.label}`" in template
+    # "Part", so it does not contradict the page's own "Step 3 of 4" (2026-11-30).
+    assert "$('stageCaption').textContent=`Part ${view.step} of ${view.steps} · ${view.label}`" in template
     assert "Locking Fighter A and Fighter B" not in template
 
 

@@ -182,3 +182,13 @@
 .trim-pick legend{font-weight:800;margin-bottom:6px}
 .trim-pick p{flex-basis:100%;margin:0 0 4px}
 .trim-pick .field-input{width:6.5em;min-width:0}
+
+/* On a phone Start sits under the picture (select.html): no second card
+   inside the first one there. */
+.analysis-choice.analysis-choice-inline {
+  margin: 14px 0 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
