@@ -76,3 +76,22 @@ label.check > span,
     min-width: 44px;
   }
 }
+
+/* --- Stand-alone text links -------------------------------------------- */
+/* A link that is the whole line ("More filming tips", "Back to sign in") or
+   one of a row of links (the home page's guides) was a 19px-tall target on a
+   phone (site crawl, 2026-11-30); WCAG 2.5.8 asks for 24px. Padding, not a
+   bigger font, so nothing looks different - the tappable area just grows. */
+@media (max-width: 620px) {
+  .dot-list a,
+  p.small > a.text-link:only-child,
+  .auth-switch a {
+    display: inline-block;
+    padding-block: 3px;
+    min-height: 24px;
+  }
+  /* On a phone the row wraps, and every wrapped line began with a stray
+     "·". Spacing separates the links instead. */
+  .dot-list { gap: 4px 18px; }
+  .dot-list li + li::before { content: none; }
+}
