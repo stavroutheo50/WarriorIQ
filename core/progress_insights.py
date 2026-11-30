@@ -122,7 +122,24 @@ def _point(record: dict, fighter: str) -> dict | None:
                                   ("forward_seconds", "backward_seconds", "circling_seconds", "standing_seconds"))),
         "close": _number(_share((metrics.get("numbers") or {}).get("range_seconds") or {}, "close",
                                 ("close", "middle", "long"))),
+        # The movement the training plan reads (core.coaching._movement_findings,
+        # 2026-11-30): standing still and circling as shares of the time seen,
+        # how much the pace dropped start to finish, and off-balance moments.
+        "standing": _number(_seen_share(metrics.get("numbers") or {}, "standing_seconds")),
+        "circling": _number(_seen_share(metrics.get("numbers") or {}, "circling_seconds")),
+        "pace": _number((float((metrics.get("numbers") or {})["pace_change_percent"]) / 100.0)
+                        if isinstance((metrics.get("numbers") or {}).get("pace_change_percent"), (int, float))
+                        else None),
+        "off_balance": _number((metrics.get("numbers") or {}).get("off_balance_count")),
     }
+
+
+def _seen_share(numbers: dict, key: str) -> float | None:
+    seen = numbers.get("seen_seconds")
+    value = numbers.get(key)
+    if not isinstance(seen, (int, float)) or seen <= 0 or not isinstance(value, (int, float)):
+        return None
+    return float(value) / float(seen)
 
 
 def _difference(latest: dict, previous: dict, key: str):
@@ -143,6 +160,10 @@ TREND_CARDS = (
     ("pressure", "Pressure", "pressure", None),
     ("forward", "Going forward", "percent", None),
     ("close", "At close range", "percent", None),
+    # Lower is better for both (core.coaching._movement_findings names them past
+    # a line); higher_is_better False makes a drop read as an improvement.
+    ("standing", "Standing still", "percent", False),
+    ("pace", "Pace, start to finish", "percent", True),
 )
 CARD_WIDTH, CARD_HEIGHT = 120.0, 36.0
 

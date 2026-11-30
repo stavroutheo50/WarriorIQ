@@ -9074,12 +9074,6 @@ def pin_fighter(request: Request, fighter_id: int, next: str = Form("/camp")):
     return RedirectResponse(_safe_next(next or "/camp"), status_code=303)
 
 
-def _coach_plan(request: Request) -> bool:
-    """Coach and Gym plans: more than one fighter (Gym has no limit)."""
-    limit = (_request_plan(request) or {}).get("roster_limit", 1)
-    return limit is None or int(limit) > 1
-
-
 @app.post("/fighters/{fighter_id}/training", dependencies=[Depends(require_csrf)])
 def save_fighter_training(request: Request, fighter_id: int, stance: str = Form(""),
                           experience: str = Form(""), trains_with: str = Form(""),
@@ -9097,13 +9091,13 @@ def save_fighter_training(request: Request, fighter_id: int, stance: str = Form(
 @app.post("/fighters/{fighter_id}/coach-drills", dependencies=[Depends(require_csrf)])
 def add_fighter_coach_drill(request: Request, fighter_id: int, title: str = Form(""),
                             instructions: str = Form(""), next: str = Form("/camp")):
-    """A drill the coach writes for one fighter; shown before WarriorIQ's own."""
+    """A drill the account owner writes for one fighter; shown before WarriorIQ's own."""
     _enforce_rate_limit(request, "coach-drill", 30, 600)
     profile_id = _profile_id(request)
     if profile_id is None:
         return RedirectResponse("/login", status_code=303)
-    if not _coach_plan(request):
-        raise HTTPException(403, "Coach drills come with the Coach and Gym plans.")
+    # Any plan (owner, 2026-11-30): one person owns the workspace, and the
+    # drills are theirs - written for themselves, or for a fighter they coach.
     if get_fighter(profile_id, fighter_id) is None:
         raise HTTPException(404)
     add_coach_drill(profile_id, fighter_id, title, instructions)
@@ -9791,7 +9785,7 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
             "training_fighter": training_fighter,
             "fighter_setup": fighter_setup,
             "coach_drills": list_coach_drills(profile_id, int(training_fighter["id"])) if training_fighter else [],
-            "can_write_drills": _coach_plan(request),
+            "can_write_drills": training_fighter is not None,
             "setup_choices": {"stance": STANCES, "experience": EXPERIENCE, "trains_with": TRAINS_WITH},
             "standing": camp_standing(points, sessions, today),
             # The last 30, 60 and 90 days (app/progress_periods.py).

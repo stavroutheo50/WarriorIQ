@@ -6,12 +6,15 @@ from core.report import fix_first
 
 
 def test_every_pose_drill_has_a_step_by_step_version():
-    for _key, _label, _reference, drill, _prescription in POSE_DIMENSIONS:
+    # Every drill a report can give: the five pose drills and, since 2026-11-30,
+    # the movement-finding drills (core.coaching._movement_findings).
+    for drill in DRILL_STEPS:
         how = drill_steps(f"Fighter A · {drill}")
         assert how is not None, drill
         assert [step["label"] for step in how["steps"]] == ["Set up", "Do it", "Clean rep", "Reset"]
         assert how["stance"] and how["solo"].startswith("No partner today")
-    assert set(DRILL_STEPS) == {row[3] for row in POSE_DIMENSIONS}
+    assert {row[3] for row in POSE_DIMENSIONS} <= set(DRILL_STEPS)
+    assert {"Pace rounds", "Angle rounds"} <= set(DRILL_STEPS)
 
 
 def test_unknown_drills_have_no_steps():

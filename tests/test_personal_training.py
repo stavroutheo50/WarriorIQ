@@ -125,7 +125,7 @@ def _token(page):
 def test_the_profile_is_saved_from_fight_camp():
     account, fighter, client = _account("athlete")
     camp = client.get("/camp?full=1").text
-    assert 'id="training-profile"' in camp and "Your drills for" not in camp
+    assert 'id="training-profile"' in camp
     saved = client.post(f"/fighters/{fighter['id']}/training", data={
         "csrf_token": _token(camp), "stance": "southpaw", "experience": "amateur",
         "trains_with": "partner", "sessions_per_week": "3", "next": "/camp"}, follow_redirects=False)
@@ -136,31 +136,28 @@ def test_the_profile_is_saved_from_fight_camp():
     assert '<option value="southpaw" selected>' in client.get("/camp?full=1").text
 
 
-def test_coach_drills_are_for_coach_plans_and_stay_in_their_workspace():
-    _, fighter, athlete = _account("athlete")
+def test_own_drills_are_for_every_plan_and_stay_in_their_workspace():
+    """Owner, 2026-11-30: one person owns the workspace, so their own drills sit
+    in Training on every plan - no separate Coach tab."""
+    account, theo, athlete = _account("athlete")
     camp = athlete.get("/camp?full=1").text
-    refused = athlete.post(f"/fighters/{fighter['id']}/coach-drills",
-                           data={"csrf_token": _token(camp), "title": "Jab drill"})
-    assert refused.status_code == 403
-
-    account, theo, coach = _account("coach_5")
-    camp = coach.get("/camp?full=1").text
-    assert "Your drills for Theo" in camp
-    added = coach.post(f"/fighters/{theo['id']}/coach-drills", data={
+    assert "Add your own drills" in camp and 'data-tab="coach"' not in camp
+    added = athlete.post(f"/fighters/{theo['id']}/coach-drills", data={
         "csrf_token": _token(camp), "title": "Jab, slip, return", "instructions": "3 x 2 min",
         "next": "/camp"}, follow_redirects=False)
     assert added.status_code == 303
     drills = db.list_coach_drills(int(account["profile_id"]), theo["id"])
     assert [d["title"] for d in drills] == ["Jab, slip, return"]
+    assert "Your own drill" in athlete.get("/camp?full=1").text
     # Another workspace's fighter or drill resolves to nothing.
-    assert coach.post(f"/fighters/{fighter['id']}/coach-drills",
-                      data={"csrf_token": _token(camp), "title": "x"}).status_code == 404
-    other_account, _, other = _account("coach_5")
+    _, other_fighter, other = _account("coach_5")
     other_camp = other.get("/camp?full=1").text
+    assert athlete.post(f"/fighters/{other_fighter['id']}/coach-drills",
+                        data={"csrf_token": _token(camp), "title": "x"}).status_code == 404
     assert other.post(f"/coach-drills/{drills[0]['id']}/remove",
                       data={"csrf_token": _token(other_camp)}).status_code == 404
-    assert coach.post(f"/coach-drills/{drills[0]['id']}/remove", data={"csrf_token": _token(camp)},
-                      follow_redirects=False).status_code == 303
+    assert athlete.post(f"/coach-drills/{drills[0]['id']}/remove", data={"csrf_token": _token(camp)},
+                        follow_redirects=False).status_code == 303
     assert db.list_coach_drills(int(account["profile_id"]), theo["id"]) == []
 
 
@@ -191,7 +188,7 @@ def test_the_report_puts_the_coach_first_and_the_drill_made_for_the_fighter():
                   {"score": 0}, None, fighter_id=fighter["id"])
     page = client.get(f"/result/{job}").text
     assert "fix-first-drill" in page
-    assert page.index("From your coach") < page.index('class="fix-first-drill"')
+    assert page.index("Your own drills") < page.index('class="fix-first-drill"')
     assert "Teep and step off" in page
     assert "On the bag" in page and "You fight orthodox" in page
     assert "Do it in both of your sessions this week." in page

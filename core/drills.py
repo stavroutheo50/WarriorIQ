@@ -62,6 +62,28 @@ DRILL_STEPS: dict[str, dict] = {
         "stance": "Change angles by pivoting on your lead foot, the front foot in either stance.",
         "solo": "No partner today: 4 x 2 min of shadowboxing with one rule: two strikes, then move.",
     },
+    # Added 2026-11-30 (owner: "not only guard ... a lot of possible works"):
+    # for the movement the analysis measures beyond guard and balance.
+    "Pace rounds": {
+        "steps": [
+            ("Set up", "A timer and a bag, pads or a partner. Count your strikes and steps in the first 20 seconds of each round."),
+            ("Do it", "Work at the pace you would fight at, then keep that same pace to the bell."),
+            ("Clean rep", "The last 20 seconds are as busy as the first 20: the same number of strikes and the same amount of movement."),
+            ("Reset", "If the last 20 seconds were slower, that round does not count: rest, then go again."),
+        ],
+        "stance": "In either stance, breathe out on every strike - holding your breath is what empties the tank.",
+        "solo": "No partner today: 6 x 1 min of shadowboxing at fight pace with 30 seconds' rest, the last 20 seconds of each as busy as the first.",
+    },
+    "Angle rounds": {
+        "steps": [
+            ("Set up", "A partner on pads who walks you down, steadily and straight at you."),
+            ("Do it", "Each time they step in, do not step straight back: step off to the side and pivot, so they are facing empty space."),
+            ("Clean rep", "After the step-off you are facing them from a new angle, hands up, ready to strike - and nowhere near the ropes."),
+            ("Reset", "Two steps straight back and the rep does not count: walk back to the centre and start again."),
+        ],
+        "stance": "Step off to the side of your lead foot and pivot on it, in either stance.",
+        "solo": "No partner today: 3 x 2 min of shadowboxing around a marked spot - after every combination, step off and pivot instead of backing away.",
+    },
 }
 
 
@@ -89,6 +111,14 @@ SPORT_STEPS: dict[str, dict[str, dict]] = {
                 "Reset": "If your back touches the fence or you retreat in a straight line, stop, walk back to the centre and restart."},
         "taekwondo": {"Clean rep": "You never back straight towards the boundary line - stepping over it costs a penalty - and you are back near the mark within two steps of every exchange.",
                       "Reset": "If you reach the boundary line or retreat in a straight line, stop, walk back to the centre and restart."},
+    },
+    "Pace rounds": {
+        "kicking": {"Do it": "Work at the pace you would fight at - punches and kicks - then keep that same pace to the bell."},
+        "taekwondo": {"Do it": "Kick at the pace you would fight at, bouncing between kicks, then keep that same pace to the bell."},
+    },
+    "Angle rounds": {
+        "mma": {"Clean rep": "After the step-off you are facing them from a new angle, hands up, ready to strike - and off the fence."},
+        "taekwondo": {"Clean rep": "After the step-off you are facing them from a new angle, ready to kick - and away from the boundary line."},
     },
     "Forward-pressure rounds": {
         "kicking": {"Do it": "Every time your partner steps back, step in after them behind a jab or a teep and take the space back, hands up."},
@@ -135,6 +165,26 @@ LEVEL_ROUNDS: dict[str, dict[str, str]] = {
         "Foundation": "5 x 60 sec at half pace: one strike at a time, and both hands home before the next one. Speed comes later.",
         "Build": "4 x 90 sec: after every exchange, freeze in stance and confirm both hands have returned before the partner counters.",
         "Sharpen": "3 x 2 min at fight pace: your partner counters at random after any combination; both hands are home before it lands.",
+    },
+    "Step-count rounds": {
+        "Foundation": "5 x 60 sec, slowly: two strikes, then two steps. Until moving between strikes happens without thinking.",
+        "Build": "4 x 2 min: no more than two strikes without changing position. Feet before hands, every exchange.",
+        "Sharpen": "3 x 2 min in light sparring: never two exchanges from the same spot.",
+    },
+    "Forward-pressure rounds": {
+        "Foundation": "5 x 60 sec walk-through: your partner steps back, you step after them with your hands up. No strikes yet.",
+        "Build": "4 x 2 min: every time your partner steps back, take the space. Reset if you circle away instead of closing.",
+        "Sharpen": "3 x 2 min at fight pace: cut the angle when they circle, and finish every chase with a combination.",
+    },
+    "Pace rounds": {
+        "Foundation": "6 x 1 min at a pace you can hold, 1 min rest: the last 20 seconds as busy as the first.",
+        "Build": "6 x 1 min at fight pace, 30 sec rest: the last 20 seconds as busy as the first.",
+        "Sharpen": "8 x 1 min at fight pace, 20 sec rest, with your partner pushing the pace in the last 20 seconds.",
+    },
+    "Angle rounds": {
+        "Foundation": "5 x 60 sec walk-through: your partner steps in slowly, you step off and pivot. No strikes yet.",
+        "Build": "4 x 2 min: every time your partner steps in, step off and pivot instead of backing up.",
+        "Sharpen": "3 x 2 min: your partner jabs as they step in; slip or parry, step off and fire back from the new angle.",
     },
     "Balanced-finish rounds": {
         "Foundation": "5 x 60 sec: single techniques only, holding the finish in stance for two counts before the next one.",
@@ -189,6 +239,14 @@ STANCE_NOTES: dict[str, dict[str, str]] = {
         "orthodox": "Your left foot steps first and the right foot follows; never let the right foot pass the left.",
         "southpaw": "Your right foot steps first and the left foot follows; never let the left foot pass the right.",
     },
+    "Pace rounds": {
+        "orthodox": "Breathe out on every strike; when you tire, your right hand is the one that drops - bring it home.",
+        "southpaw": "Breathe out on every strike; when you tire, your left hand is the one that drops - bring it home.",
+    },
+    "Angle rounds": {
+        "orthodox": "Step off to your left with your left foot and pivot on it, away from an orthodox opponent's right hand.",
+        "southpaw": "Step off to your right with your right foot and pivot on it, away from a southpaw opponent's left hand.",
+    },
     "Step-count rounds": {
         "orthodox": "Change angles by pivoting on your left foot, your front foot.",
         "southpaw": "Change angles by pivoting on your right foot, your front foot.",
@@ -202,6 +260,8 @@ BAG_ROUNDS: dict[str, str] = {
     "Centre-line movement rounds": "Around the bag, 3 x 2 min: after every combination, angle off instead of backing straight away.",
     "Forward-pressure rounds": "On the bag, 3 x 2 min: as the bag swings away, step in after it with your hands up and meet it.",
     "Step-count rounds": "On the bag, 4 x 2 min: never more than two strikes from the same spot - move, then strike again.",
+    "Pace rounds": "On the bag, 6 x 1 min at fight pace, 30 sec rest: the last 20 seconds as busy as the first.",
+    "Angle rounds": "Around the bag, 4 x 2 min: as it swings at you, step off and pivot, then strike it from the new angle.",
 }
 
 
