@@ -23,7 +23,7 @@
 {% endif %}
 <section class="fight-archive" aria-label="Saved fight analyses">
 {% if not signed_in %}<div class="empty-workspace empty-state"><div><div class="eyebrow">Private by design</div><h2>Sign in to open your private fight library</h2><p>Every fight you analyse is saved here, and only you can open it.</p><div class="hero-actions"><a class="btn" href="/signup?next=/history">Create account</a><a class="btn secondary" href="/login?next=/history">Sign in</a></div></div></div>{% else %}
-{% if fights %}<div class="archive-tools" data-reveal><label class="archive-search" for="historySearch"><span class="visually-hidden">Search your fights</span><svg class="archive-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="historySearch" type="search" placeholder="Search by name, date, ruleset or type" autocomplete="off"></label>
+{% if fights %}<div class="archive-tools" data-reveal><label class="archive-search" for="historySearch"><span class="visually-hidden">Search your fights</span><svg class="archive-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="historySearch" type="search" placeholder="Name, date or ruleset" title="Search by name, date, ruleset or type" autocomplete="off"></label>
 {#- Filters and bulk delete (audit 2026-10-14, #33). On a phone they sit
     behind one "Filters" button (visual audit, 2026-11-24); without scripts
     they stay open. -#}

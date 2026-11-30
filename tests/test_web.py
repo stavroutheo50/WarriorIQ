@@ -2823,8 +2823,11 @@ class SmallUiConsistencyTests(unittest.TestCase):
         self.assertIn("f.fighter_name|lower", page)
         self.assertIn("f.created_at|fight_moment(false)|lower", page)
         self.assertIn("f.ruleset|ruleset_label|lower", page)
-        # And the placeholder says so rather than understating it.
-        self.assertIn('placeholder="Search by name, date, ruleset or type"', page)
+        # And the placeholder says so rather than understating it - short
+        # enough to show whole in a phone's search box (2026-11-30), with the
+        # full sentence as the title.
+        self.assertIn('placeholder="Name, date or ruleset"', page)
+        self.assertIn('title="Search by name, date, ruleset or type"', page)
         self.assertNotIn('placeholder="Search ruleset or fight type"', page)
 
     def test_deleting_a_fight_asks_in_the_products_own_dialog(self):
