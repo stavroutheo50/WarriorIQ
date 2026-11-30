@@ -241,11 +241,21 @@ document.addEventListener("DOMContentLoaded", function () {
       their training profile, and how its number moved since their last fight
       (core/drills.py personalize; owner, 2026-11-30). -#}
   {% if coach_drills %}<div class="coach-drills"><span>From your coach</span>{% for cd in coach_drills %}<div class="coach-drill"><strong>{{ cd.title }}</strong>{% if cd.instructions %}<p>{{ cd.instructions }}</p>{% endif %}</div>{% endfor %}</div>{% endif %}
-  {% if ff.drill %}{% set fd = personalize_drill(ff.drill, fighter_setup|default({}, true), (drill_progress|default({}, true)).get(ff.drill.metric)) %}<div class="fix-first-drill"><span>{% if coach_drills %}WarriorIQ's drill{% else %}Your drill{% endif %}</span><strong>{{ fd.name }}</strong>{% if fd.level %}<em class="drill-level drill-level-{{ fd.level|lower }}">{{ fd.level }}</em>{% endif %}<p>{{ fd.prescription }}</p>{% if fd.level_why %}<small class="drill-level-why">{{ fd.level_why }}</small>{% endif %}{% for note in fd.notes %}<small class="drill-personal">{{ note }}</small>{% endfor %}{% if fd.goal %}<small>Goal: {{ fd.goal }}</small>{% endif %}
-    {% if fd.how %}<ol class="drill-steps">{% for step in fd.how.steps %}<li><b>{{ step.label }}</b><span>{{ step.text }}</span></li>{% endfor %}</ol>
-    <p class="drill-note"><b>{% if fd.how.stance_label %}You fight {{ fd.how.stance_label|lower }}{% else %}Orthodox or southpaw{% endif %}</b> {{ fd.how.stance }}</p>
-    {% if fd.how.solo %}<p class="drill-note">{{ fd.how.solo }}</p>{% endif %}{% endif %}
-    {% if not fighter_setup or not (fighter_setup.stance or fighter_setup.experience or fighter_setup.trains_with or fighter_setup.sessions_per_week) %}<p class="drill-note"><a class="text-link" href="/camp#training-profile">Tell WarriorIQ your stance, level and what you train with</a> to get this drill made for you.</p>{% endif %}</div>{% endif %}
+  {% if ff.drill %}{% set fd = personalize_drill(ff.drill, fighter_setup|default({}, true), (drill_progress|default({}, true)).get(ff.drill.metric)) %}<div class="fix-first-drill">
+    <div class="drill-top"><span>{% if coach_drills %}WarriorIQ's drill{% else %}Your drill{% endif %}</span><strong>{{ fd.name }}</strong></div>
+    {#- Where this fighter is on the drill's three levels (core/drills.py). -#}
+    {% if fd.level %}<ol class="drill-ladder" aria-label="Level: {{ fd.level }}">{% for step in ['Foundation', 'Build', 'Sharpen'] %}<li class="{% if step == fd.level %}is-here{% elif loop.index0 < ['Foundation', 'Build', 'Sharpen'].index(fd.level) %}is-done{% endif %}"{% if step == fd.level %} aria-current="step"{% endif %}>{{ step }}</li>{% endfor %}</ol>{% endif %}
+    <div class="drill-do"><span>Do this</span><p>{{ fd.prescription }}</p></div>
+    {% set set_for = ([fd.level_why] if fd.level_why else []) + (fd.notes or []) %}
+    {% if set_for %}<div class="drill-set-for"><span>Set for you</span><ul>{% for line in set_for %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if fd.goal %}<p class="drill-goal">Goal: {{ fd.goal }}</p>{% endif %}
+    {% if fd.how %}<details class="drill-how"><summary>How to do it{% if fd.how.steps %} · {{ fd.how.steps|length }} step{{ '' if fd.how.steps|length == 1 else 's' }}{% endif %}</summary>
+      {% if fd.how.steps %}<ol class="drill-steps">{% for step in fd.how.steps %}<li><b>{{ step.label }}</b><span>{{ step.text }}</span></li>{% endfor %}</ol>{% endif %}
+      <p class="drill-note"><b>{% if fd.how.stance_label %}You fight {{ fd.how.stance_label|lower }}{% else %}Orthodox or southpaw{% endif %}</b> {{ fd.how.stance }}</p>
+      {% if fd.how.solo %}<p class="drill-note">{{ fd.how.solo }}</p>{% endif %}
+    </details>{% endif %}
+    {% if not fighter_setup or not (fighter_setup.stance or fighter_setup.experience or fighter_setup.trains_with or fighter_setup.sessions_per_week) %}<p class="drill-invite"><a class="text-link" href="/camp#training-profile">Tell WarriorIQ your stance, level and what you train with</a> to get this drill made for you.</p>{% endif %}
+  </div>{% endif %}
   <p class="small muted">Measured from your video. A second pair of eyes, not a replacement for your coach.</p>
 </section>
 {#- One thing to keep beside the one to fix (core.report.did_well): the

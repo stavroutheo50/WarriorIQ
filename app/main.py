@@ -9768,9 +9768,9 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
         how = drill_steps(card["title"], camp_sport)
         if card.get("stage") == "new" and card.get("detail"):
             made = personalize({"name": card["title"], "prescription": card["detail"], "level": card.get("level"),
-                                "how": how}, fighter_setup)
-            card.update(detail=made["prescription"], level=made.get("level"), notes=made.get("notes") or [],
-                        how=made.get("how"))
+                                "level_why": card.get("level_why"), "how": how}, fighter_setup)
+            card.update(detail=made["prescription"], level=made.get("level"), how=made.get("how"),
+                        notes=([made["level_why"]] if made.get("level_why") else []) + (made.get("notes") or []))
         elif how:
             # Already taken: the rounds stay as they were taken; the steps say how.
             card["how"] = personalize({"name": card["title"], "how": how}, fighter_setup).get("how")
