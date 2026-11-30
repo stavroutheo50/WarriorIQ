@@ -568,7 +568,9 @@ def _show(key: str) -> Callable[[float], str]:
         return lambda value: f"{(value + 1) / 2 * 100:.0f} out of 100"
     if key == "footwork_body_lengths_per_second":
         return lambda value: f"{value:.1f} body lengths a second"
-    return lambda value: f"{_pct(value)}%"
+    # Whole percent, as everywhere else on the report: a drill that said "1.8%"
+    # under a card that said "2%" read as two different numbers (2026-11-30).
+    return lambda value: f"{float(value) * 100:.0f}%"
 
 
 def _metric_progress(key: str, current: float) -> tuple[float | None, Callable[[float], str]]:
@@ -707,7 +709,7 @@ def build_training_plan(coaching: dict, fighter: str, own: dict) -> list[dict]:
             elif key == "footwork_body_lengths_per_second":
                 theirs_shown = f"{float(theirs):.1f}"
             else:
-                theirs_shown = f"{_pct(float(theirs))}%"
+                theirs_shown = show(float(theirs))
             goal += f" Your opponent was at {theirs_shown}."
         return goal
 

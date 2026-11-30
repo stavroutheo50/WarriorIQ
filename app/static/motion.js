@@ -159,3 +159,23 @@
 
   window.WarriorIQMotion={impact,reduced,countTo};
 })();
+
+// Jump bars (.page-jump) on a phone scroll sideways, and nothing said so: the
+// last links sat cut off past the edge (2026-11-30). data-more turns on a fade
+// at the right edge while links are hidden there (corner.css).
+(function () {
+  var bars = document.querySelectorAll(".page-jump");
+  if (!bars.length) return;
+  function mark(bar) {
+    var hidden = bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 2;
+    if (hidden) bar.setAttribute("data-more", ""); else bar.removeAttribute("data-more");
+  }
+  bars.forEach(function (bar) {
+    mark(bar);
+    bar.addEventListener("scroll", function () { mark(bar); }, { passive: true });
+  });
+  // Again once the page has run its own scripts: the report removes links to
+  // sections it does not have, after this file has run.
+  window.addEventListener("load", function () { bars.forEach(mark); });
+  window.addEventListener("resize", function () { bars.forEach(mark); });
+})();

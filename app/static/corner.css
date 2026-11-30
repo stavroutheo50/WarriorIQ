@@ -90,6 +90,11 @@ main h2:not(.cg-h2) {
   .page-jump { top: 72px; margin: 12px -4px 18px; }
   .page-jump a { min-height: 36px; padding: 0 12px; font-size: 13px; }
 }
+/* More links past the right edge (a phone, 2026-11-30: the bar read "All the detail" and Replay
+   could not be seen). The fade says the row scrolls; it goes once the end is in view. Set by
+   static/motion.js. */
+.page-jump[data-more] { -webkit-mask-image: linear-gradient(90deg, black 78%, transparent);
+  mask-image: linear-gradient(90deg, black 78%, transparent); }
 @media (prefers-reduced-motion: no-preference) { .page-jump a { transition: background-color .2s ease, color .2s ease; } }
 
 /* The email code page and the first-analysis tour (2026-11-29). */
