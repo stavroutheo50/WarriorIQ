@@ -494,13 +494,13 @@ def _live_event_diagnostics(events: list, ruleset: str, trusted: bool, emitted: 
 
 def _provisional_stats(
     live_events: list[dict], found: dict, analyzed_frames: int, trusted: bool,
-    processed_seconds: float | None = None,
+    processed_seconds: float | None = None, ruleset: str | None = None,
 ) -> dict:
     # Internal callers may pass already-adjudicated event dictionaries without
     # a feed verification field. A present, non-verified field always vetoes.
     all_verified = trusted and all(event.get("verification", "verified") == "verified" for event in live_events)
     return summarize_fight_events(
-        live_events, found, analyzed_frames, all_verified, processed_seconds,
+        live_events, found, analyzed_frames, all_verified, processed_seconds, ruleset=ruleset,
     )
 
 
@@ -1916,6 +1916,7 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                 live_event_data = all_live_event_data[-160:]
                 live_stats = _provisional_stats(
                     all_live_event_data, found, analyzed_frames, live_action_trusted, processed_seconds,
+                    ruleset=req.ruleset,
                 )
                 live_stats["diagnostics"] = _live_event_diagnostics(
                     live_candidates, req.ruleset, live_action_trusted, all_live_event_data,
@@ -2048,6 +2049,7 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
     all_final_live_events = _live_event_payload(events, req.ruleset, live_action_trusted, limit=None)
     final_live_stats = _provisional_stats(
         all_final_live_events, found, analyzed_frames, live_action_trusted, measured_duration,
+        ruleset=req.ruleset,
     )
     final_live_stats["diagnostics"] = _live_event_diagnostics(
         events, req.ruleset, live_action_trusted, all_final_live_events,
@@ -2081,7 +2083,7 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
     # Always against the final rounds (detected or scheduled), so the plain
     # numbers can be given per round. Idempotent after a detection above.
     metrics.rebucket_rounds(rounds)
-    metric_data = metrics.finalize(report_events, defenses, measured_duration)
+    metric_data = metrics.finalize(report_events, defenses, measured_duration, ruleset=req.ruleset)
     signature_payload = {
         "video_segment": [start_frame, end_frame, round(info.fps, 6)],
         "canonical_boxes": [canonical_a_box, canonical_b_box],

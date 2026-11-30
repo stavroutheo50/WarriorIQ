@@ -3364,7 +3364,8 @@ def _apply_report_annotations(
     } for event in confirmed_events]
     report["event_feed"] = confirmed_feed
     previous_stats = report.get("statistics") or {}
-    statistics = summarize_fight_events(confirmed_feed, None, 0, True)
+    statistics = summarize_fight_events(confirmed_feed, None, 0, True,
+                                        ruleset=(report.get("scorecard") or {}).get("ruleset"))
     for fighter in ("A", "B"):
         previous = (previous_stats.get("fighters") or {}).get(fighter) or {}
         statistics["fighters"][fighter]["observation_coverage"] = previous.get("observation_coverage", 0.0)
