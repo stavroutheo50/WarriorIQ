@@ -368,7 +368,8 @@ class MetricsAccumulator:
                 counters.append(event)
         return {"count": len(counters), "times": [round(e.peak_time, 3) for e in counters[:30]]}
 
-    def finalize(self, events: list[StrikeEvent], defenses: list[DefenseEvent], segment_duration: float) -> dict:
+    def finalize(self, events: list[StrikeEvent], defenses: list[DefenseEvent], segment_duration: float,
+                 ruleset: str | None = None) -> dict:
         result = {}
         for fighter in ("A", "B"):
             coverage = self.visible[fighter] / max(1, self.frames[fighter])
@@ -419,6 +420,10 @@ class MetricsAccumulator:
             strongest = None
             if attack["landed_techniques"]:
                 strongest = max(attack["landed_techniques"], key=attack["landed_techniques"].get)
+                if ruleset:
+                    from core.scoring import strongest_legal_weapon
+
+                    strongest = strongest_legal_weapon(events, fighter, ruleset)
 
             own_events = [e for e in events if e.fighter == fighter]
             opp_events = [e for e in events if e.fighter != fighter]

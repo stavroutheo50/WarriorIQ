@@ -162,6 +162,7 @@ def summarize_fight_events(
     analyzed_frames: int,
     trusted: bool,
     processed_seconds: float | None = None,
+    ruleset: str | None = None,
 ) -> dict:
     strikes = _deduplicate(events)
     combinations = _combination_sequences(strikes) if trusted else {"A": [], "B": []}
@@ -186,6 +187,16 @@ def summarize_fight_events(
             str(item.get("technique") or item.get("family") or "strike")
             for item in own if normalize_outcome(item.get("outcome")) == "landed"
         )
+        if ruleset:
+            # Only landings that can score under these rules make a weapon to
+            # build on (core.scoring.strongest_legal_weapon).
+            from core.scoring import technique_is_legal
+
+            landed_techniques = Counter(
+                str(item.get("technique") or item.get("family") or "strike")
+                for item in own if normalize_outcome(item.get("outcome")) == "landed"
+                and technique_is_legal(item.get("technique"), item.get("family"), item.get("target"), ruleset)
+            )
         best_weapon = None
         if trusted and landed_techniques:
             technique, count = landed_techniques.most_common(1)[0]

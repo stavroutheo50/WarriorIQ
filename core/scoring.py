@@ -526,6 +526,43 @@ def event_legality(event: StrikeEvent, ruleset: str) -> tuple[bool, str]:
     return True, f"Legal technique and target for {profile.label}."
 
 
+def technique_is_legal(technique, family, target, ruleset: str | None) -> bool:
+    """event_legality for an event held as plain values (a report or feed row).
+
+    No ruleset means nothing to check against, so everything is allowed.
+    """
+    if not ruleset:
+        return True
+    from types import SimpleNamespace
+
+    event = SimpleNamespace(technique=str(technique or ""), family=family, target=target)
+    try:
+        return event_legality(event, ruleset)[0]
+    except KeyError:
+        return True
+
+
+def strongest_legal_weapon(events, fighter: str, ruleset: str | None) -> str | None:
+    """The technique ``fighter`` landed most that can score under ``ruleset``.
+
+    Field test, 2026-11-30: a WAKO Kick Light bout named a left knee as a
+    fighter's strongest weapon - knees are not legal in Kick Light, so a coach
+    was being told to build on a technique that cannot score. Landed means
+    "clean" or "likely_landed" (or "landed" in a feed row); ties go to the
+    technique seen first, as before.
+    """
+    counts: dict[str, int] = {}
+    for event in events:
+        get = event.get if isinstance(event, dict) else (lambda key, e=event: getattr(e, key, None))
+        if get("fighter") != fighter or get("outcome") not in {"clean", "likely_landed", "landed"}:
+            continue
+        if not technique_is_legal(get("technique"), get("family"), get("target"), ruleset):
+            continue
+        technique = str(get("technique") or get("family") or "strike")
+        counts[technique] = counts.get(technique, 0) + 1
+    return max(counts, key=counts.get) if counts else None
+
+
 def is_legal_event(event: StrikeEvent, ruleset: str) -> bool:
     return event_legality(event, ruleset)[0]
 
