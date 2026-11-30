@@ -38,13 +38,80 @@ body main .athlete-head .athlete-name-row h1 { font-size: clamp(38px, 5vw, 68px)
 }
 @keyframes camp-rise { from { opacity: 0; transform: translateY(12px); } }
 
-/* Training profile and coach drills (2026-11-30). */
-.training-profile-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; margin-top: 12px; }
-.training-profile-form label, .coach-drill-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: var(--glass-text-soft); }
-.training-profile-form select, .training-profile-form input, .coach-drill-form input, .coach-drill-form textarea { min-height: 44px; font-size: 16px; }
-.coach-drill-list { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 10px; }
-.coach-drill-list li { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--wiq-line-soft); }
-.coach-drill-list p { margin: 4px 0 0; white-space: pre-line; }
-.coach-drill-form { display: grid; gap: 12px; margin-top: 12px; }
+/* ============================================================================
+   Fight Camp in three tabs (owner, 2026-11-30: "I had to scroll down to find
+   it ... to see my stats I need to scroll way down"). The numbers at the top,
+   then Training / Progress / Coach. Presentation only.
+   ========================================================================= */
+
+/* The numbers, right under the name. */
+.camp-glance { margin: 18px 0 0; padding: 20px 22px; border-radius: 24px; border: 1px solid var(--wiq-line-soft); background: var(--wiq-field-bg); }
+.glance-head h2 { margin: 0 0 4px; font-size: 20px; }
+.glance-verdict { margin: 0; color: var(--glass-text-soft); font-size: 16px; line-height: 1.45; }
+.glance-verdict b { color: var(--wiq-text); }
+.glance-verdict b.up { color: var(--wiq-success); }
+.glance-verdict b.down { color: var(--wiq-warning); }
+.glance-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 16px 0 10px; }
+.glance-stats .stat { display: grid; gap: 4px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--wiq-line-soft); background: var(--wiq-canvas); }
+.glance-stats .stat .label { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--glass-text-soft); }
+.glance-stats .stat b { font-size: 28px; line-height: 1.1; }
+.glance-more { font-size: 14px; }
+
+/* The tabs: one row, the open one filled. */
+.camp-tabs { position: sticky; top: 84px; z-index: 20; display: flex; gap: 6px; margin: 18px 0 20px; padding: 6px; border-radius: 999px;
+  border: 1px solid var(--wiq-line-soft); background: var(--wiq-canvas); }
+.camp-tabs a { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border-radius: 999px;
+  font-size: 15px; font-weight: 700; color: var(--glass-text-soft); text-decoration: none; }
+.camp-tabs a:hover, .camp-tabs a:focus-visible { color: var(--wiq-text); }
+.camp-tabs a.is-on { background: var(--wiq-a); color: var(--wiq-ink-on-bright); }
+.camp-panel > * + * { margin-top: 18px; }
+
+/* "Start a mission" is the plan's first card: the Today card steps aside. */
+.camp-today.is-plan-led { display: none; }
+
+/* The plan: the coach's drills first, each drill with its steps. */
+.coach-plan { margin-bottom: 14px; }
+.mission-card.stage-coach { border-color: var(--wiq-a); }
+.mission-card.stage-coach .stage-pill { border-color: var(--wiq-a); color: var(--wiq-a); }
+.coach-plan-text { white-space: pre-line; margin: 6px 0 0; }
+.mission-how { margin: 10px 0 0; border-top: 1px solid var(--wiq-line-soft); padding-top: 10px; }
+.mission-how summary { cursor: pointer; font-weight: 700; color: var(--wiq-a); min-height: 32px; display: flex; align-items: center; }
+.mission-how .drill-steps span { display: block; color: var(--glass-text-soft); font-size: 15px; }
 .mission-level { margin: 6px 0; }
 .mission-note { margin: 4px 0; color: var(--glass-text-soft); font-size: 14px; }
+
+/* Training profile: one line once answered. */
+.training-profile h2 { margin: 4px 0; font-size: 20px; }
+.training-profile.is-empty { border-color: var(--wiq-a); }
+.training-profile-edit summary { cursor: pointer; display: inline-flex; align-items: center; min-height: 40px; font-weight: 700; color: var(--wiq-a); }
+.training-profile-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; margin-top: 8px; }
+.training-profile-form label, .coach-drill-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: var(--glass-text-soft); }
+.training-profile-form select, .training-profile-form input, .coach-drill-form input, .coach-drill-form textarea { min-height: 44px; font-size: 16px; width: 100%; box-sizing: border-box; }
+
+/* Points, folded. */
+.camp-points > summary { display: grid; gap: 2px; cursor: pointer; list-style: none; }
+.camp-points > summary::-webkit-details-marker { display: none; }
+.camp-points > summary strong { font-size: 17px; }
+.camp-points[open] > summary { margin-bottom: 14px; }
+.camp-points .camp-rules h3 { margin: 16px 0 6px; font-size: 16px; }
+
+/* The coach's drills, numbered, with the add form one tap away. */
+.coach-drill-list { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 10px; }
+.coach-drill-list li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 14px; border-radius: 16px; border: 1px solid var(--wiq-line-soft); background: var(--wiq-canvas); }
+.coach-drill-number { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--wiq-a); color: var(--wiq-ink-on-bright); font-weight: 800; }
+.coach-drill-text strong { display: block; font-size: 17px; }
+.coach-drill-text p { margin: 4px 0 0; white-space: pre-line; color: var(--glass-text-soft); }
+.coach-drill-empty { margin: 14px 0; padding: 14px; border-radius: 16px; border: 1px dashed var(--wiq-line-soft); color: var(--glass-text-soft); }
+.coach-drill-add > summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 999px; cursor: pointer; list-style: none;
+  background: var(--wiq-a); color: var(--wiq-ink-on-bright); font-weight: 700; }
+.coach-drill-add > summary::-webkit-details-marker { display: none; }
+.coach-drill-add[open] > summary { display: none; }
+.coach-drill-form { display: grid; gap: 12px; margin-top: 4px; }
+
+@media (max-width: 700px) {
+  .glance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .camp-glance { padding: 16px; }
+  .camp-tabs { top: 72px; }
+  .coach-drill-list li { grid-template-columns: 28px minmax(0, 1fr); }
+  .coach-drill-list li form { grid-column: 2; }
+}

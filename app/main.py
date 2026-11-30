@@ -9762,11 +9762,18 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
                        else roster_now[0]["id"] if len(roster_now) == 1 else None)
     training_fighter = get_fighter(profile_id, int(training_id)) if training_id is not None else None
     fighter_setup = _training_setup(profile_id, training_id)
+    camp_sport = next((((r["report"] or {}).get("scorecard") or {}).get("sport")
+                       for r in newest_first if r["job_id"] == camp.get("job_id")), None)
     for card in board:
+        how = drill_steps(card["title"], camp_sport)
         if card.get("stage") == "new" and card.get("detail"):
             made = personalize({"name": card["title"], "prescription": card["detail"], "level": card.get("level"),
-                                "how": drill_steps(card["title"])}, fighter_setup)
-            card.update(detail=made["prescription"], level=made.get("level"), notes=made.get("notes") or [])
+                                "how": how}, fighter_setup)
+            card.update(detail=made["prescription"], level=made.get("level"), notes=made.get("notes") or [],
+                        how=made.get("how"))
+        elif how:
+            # Already taken: the rounds stay as they were taken; the steps say how.
+            card["how"] = personalize({"name": card["title"], "how": how}, fighter_setup).get("how")
     points = list_points(profile_id)
     return templates.TemplateResponse(
         request=request, name="camp.html",
