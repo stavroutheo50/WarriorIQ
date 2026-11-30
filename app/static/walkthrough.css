@@ -149,7 +149,10 @@ input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   font-size: 13px;
   color: var(--glass-text-faint, #a9b2c3);
 }
-.notice.error-summary {
+/* Every error notice, not only the sign-up summary (2026-11-30): "That code is
+   not right" on the email-code page showed as a grey, neutral box. */
+.notice.error-summary,
+.notice.bad-notice {
   border: 1px solid #743544 !important;
   border-left: 3px solid var(--red, #fb7185) !important;
   background: #3a162055 !important;

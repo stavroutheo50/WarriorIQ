@@ -101,6 +101,9 @@ main h2:not(.cg-h2) {
 .verify-code .code-form { display: grid; gap: 12px; margin: 12px 0; }
 .verify-code .code-input { width: 100%; box-sizing: border-box; min-height: 64px; padding: 0 18px; border-radius: 16px; font-size: 32px; font-weight: 800;
   letter-spacing: .4em; text-align: center; font-variant-numeric: tabular-nums; }
+/* The hint is faint (2026-11-30): at full strength "0 0 0 0 0 0" read as a
+   code already typed in. */
+.verify-code .code-input::placeholder { color: var(--glass-text-faint); opacity: .45; }
 .verify-code .code-submit { width: 100%; min-height: 56px; }
 .verify-code .code-resend { margin: 8px 0 14px; }
 .verify-code .code-sent { margin: 0 0 6px; color: var(--glass-text-soft); line-height: 1.5; overflow-wrap: anywhere; }
