@@ -115,3 +115,19 @@ body main .athlete-head .athlete-name-row h1 { font-size: clamp(38px, 5vw, 68px)
   .coach-drill-list li { grid-template-columns: 28px minmax(0, 1fr); }
   .coach-drill-list li form { grid-column: 2; }
 }
+
+/* Fight by fight: every number, one card per fight (2026-11-30). */
+.fight-detail-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.fight-detail { padding: 14px 16px; border-radius: 16px; border: 1px solid var(--wiq-line-soft); background: var(--wiq-canvas); }
+.fight-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 0 0 10px; color: var(--wiq-text); text-decoration: none; font-weight: 700; }
+.fight-detail-head span { color: var(--glass-text-soft); font-weight: 600; }
+.fight-detail-head b { margin-left: auto; color: var(--wiq-a); }
+.fight-detail-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 12px; margin: 0; }
+.fight-detail-grid div { min-width: 0; }
+.fight-detail-grid dt { font-size: 12px; font-weight: 700; color: var(--glass-text-soft); }
+.fight-detail-grid dd { margin: 2px 0 0; font-size: 18px; font-weight: 800; color: var(--wiq-text); }
+.fight-detail-grid dd small { font-size: 12px; font-weight: 600; color: var(--glass-text-soft); }
+.fight-detail-more > summary { cursor: pointer; margin-top: 12px; font-weight: 700; color: var(--wiq-a); min-height: 40px; display: flex; align-items: center; }
+@media (max-width: 900px) { .fight-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 620px) { .fight-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.mission-why { margin: 8px 0 12px; color: var(--glass-text-soft); line-height: 1.5; }

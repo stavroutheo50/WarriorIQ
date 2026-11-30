@@ -134,6 +134,119 @@ REFERENCE_SPREADS = 1.0
 STYLE_IN_SPORT = {"taekwondo": frozenset({"guard_index"})}
 
 
+# --- Movement findings beyond guard and balance (owner, 2026-11-30: "not only
+# for guard ... a lot of possible works and trainings") ---------------------
+# Read from the plain per-fight numbers the analysis already measures
+# (core/fight_numbers.py): how long the fighter stood still, how their pace
+# held, which way they gave ground, whether they kept their feet. Each is named
+# only past its line, says the number it came from, and - when there is an
+# opponent - theirs beside it. The lines are coaching judgements on measured
+# movement, not validated norms, and the sentences say what was measured, not
+# what the fighter "is".
+STANDING_LINE = 0.40         # share of the time seen spent not moving
+PACE_FADE_LINE = -20         # percent change in movement, start to finish
+CIRCLING_LINE = 0.10         # share of the time seen spent circling
+BACKING_MIN_SECONDS = 8.0    # enough giving ground to be worth naming
+OFF_BALANCE_LINE = 3         # off-balance moments in one fight
+MAX_DRILLS = 4               # findings in one plan: more is a list, not a plan
+
+
+def _share(numbers: dict, key: str) -> float | None:
+    seen = float(numbers.get("seen_seconds") or 0.0)
+    value = numbers.get(key)
+    return float(value) / seen if seen > 0 and isinstance(value, (int, float)) else None
+
+
+def _beside(value: float | None, unit: str = "%") -> str:
+    if value is None:
+        return ""
+    return f" (your opponent: {value * 100:.0f}%)" if unit == "%" else f" (your opponent: {value:+.0f}%)"
+
+
+def _movement_findings(own: dict, opponent: dict | None, skip: set[str]) -> list[dict]:
+    """What the fighter's movement says to train, worst first. Each is a dict
+    with key, label, title, detail, drill, value, theirs, goal, times, severity."""
+    numbers = own.get("numbers") or {}
+    theirs = (opponent or {}).get("numbers") or {}
+    if float(numbers.get("seen_seconds") or 0.0) < 20.0:
+        return []
+    moments = own.get("moments") or {}
+
+    def low(key: str) -> list[float]:
+        return [float(t) for t in ((moments.get(key) or {}).get("low") or []) if isinstance(t, (int, float))][:4]
+
+    found = []
+    standing = _share(numbers, "standing_seconds")
+    if standing is not None and standing >= STANDING_LINE:
+        found.append({
+            "key": "standing_still", "label": "Standing still", "value": standing,
+            "theirs": _share(theirs, "standing_seconds"),
+            "title": f"Standing still {standing * 100:.0f}%",
+            "detail": (f"You were standing still {standing * 100:.0f}% of the time you were seen"
+                       f"{_beside(_share(theirs, 'standing_seconds'))}. A fighter who moves between "
+                       "exchanges is harder to hit and is already set for the next attack."),
+            "drill": "Step-count rounds", "times": low("footwork_body_lengths_per_second"),
+            "goal": f"Under {STANDING_LINE * 100:.0f}% of your next fight standing still.",
+            "severity": standing / STANDING_LINE,
+        })
+    pace = numbers.get("pace_change_percent")
+    if isinstance(pace, (int, float)) and pace <= PACE_FADE_LINE:
+        their_pace = theirs.get("pace_change_percent")
+        found.append({
+            "key": "pace_fade", "label": "Pace", "value": float(pace) / 100.0,
+            "theirs": float(their_pace) / 100.0 if isinstance(their_pace, (int, float)) else None,
+            "title": f"Pace down {abs(pace):.0f}% by the end",
+            "detail": (f"Your movement dropped {abs(pace):.0f}% from the first part of the fight to the last"
+                       f"{_beside(float(their_pace) if isinstance(their_pace, (int, float)) else None, 'pct')}. "
+                       "Rounds are often won in their last minute."),
+            "drill": "Pace rounds", "times": [t for t in low("footwork_body_lengths_per_second")][-2:],
+            "goal": "Your movement no more than 20% down from start to finish in your next fight.",
+            "severity": abs(float(pace)) / abs(PACE_FADE_LINE),
+        })
+    back = float(numbers.get("backward_seconds") or 0.0)
+    forward = float(numbers.get("forward_seconds") or 0.0)
+    centre, their_centre = _share(numbers, "centre_seconds"), _share(theirs, "centre_seconds")
+    if (back >= BACKING_MIN_SECONDS and back > forward * 1.3
+            and (their_centre is None or centre is None or centre < their_centre - 0.05)):
+        found.append({
+            "key": "backing_off", "label": "Giving ground", "value": back / max(1.0, back + forward),
+            "theirs": None,
+            "title": f"Backing off {back:.0f}s, forward {forward:.0f}s",
+            "detail": (f"You moved backwards for {back:.0f} seconds and forward for {forward:.0f}"
+                       + (f", and held the middle {centre * 100:.0f}% of the time against your opponent's "
+                          f"{their_centre * 100:.0f}%" if centre is not None and their_centre is not None else "")
+                       + ". Taking the space back stops a fight being fought on their terms."),
+            "drill": "Forward-pressure rounds", "times": low("pressure_index"),
+            "goal": "More time going forward than backing off in your next fight.",
+            "severity": (back / max(1.0, forward)) / 1.3,
+        })
+    circling = _share(numbers, "circling_seconds")
+    if back >= BACKING_MIN_SECONDS and circling is not None and circling < CIRCLING_LINE:
+        found.append({
+            "key": "few_angles", "label": "Angles", "value": circling,
+            "theirs": _share(theirs, "circling_seconds"),
+            "title": f"Straight back, circling {circling * 100:.0f}%",
+            "detail": (f"When you gave ground ({back:.0f} seconds of it) you mostly went straight back: you circled "
+                       f"only {circling * 100:.0f}% of the time you were seen{_beside(_share(theirs, 'circling_seconds'))}. "
+                       "Straight back is where the ropes and the next combination are."),
+            "drill": "Angle rounds", "times": low("pressure_index"),
+            "goal": f"Circling at least {CIRCLING_LINE * 100:.0f}% of your next fight, and fewer straight retreats.",
+            "severity": min(3.0, CIRCLING_LINE / max(0.01, circling)),
+        })
+    off = numbers.get("off_balance_count")
+    if isinstance(off, (int, float)) and off >= OFF_BALANCE_LINE and "balance_index" not in skip:
+        found.append({
+            "key": "off_balance", "label": "Off-balance moments", "value": float(off),
+            "theirs": None, "title": f"{int(off)} off-balance moments",
+            "detail": (f"You were caught off balance {int(off)} times in this fight. "
+                       "Most of them come straight after your own attack."),
+            "drill": "Balanced-finish rounds", "times": low("balance_index"),
+            "goal": "Fewer off-balance moments in your next fight.",
+            "severity": float(off) / OFF_BALANCE_LINE,
+        })
+    return sorted(found, key=lambda item: item["severity"], reverse=True)
+
+
 def _level_why(label: str, key: str, mine: float, flag_line: float | None, level: str) -> str:
     """Why this level: the fighter's own number against the line it was set from."""
     name = label.replace(" (experimental)", "").lower()
@@ -424,6 +537,34 @@ def build_pose_coaching(fighter: str, own: dict, opponent: dict | None = None,
             "measured": _mine,
             "opponent": opponent.get(_key),
         })
+    # The movement findings, after guard and balance: what the fighter's own
+    # movement says to train (_movement_findings). A finding replaces "Nothing
+    # behind your opponent" - there is now something to work on.
+    findings = _movement_findings(own, opponent, {item[2] for item in weakest})
+    if findings and drills == [] and improvements and not improvements[0].get("metric"):
+        improvements = []
+    for found in findings[:max(0, MAX_DRILLS - len(drills))]:
+        level = "Foundation" if found["severity"] >= 1.5 else "Build"
+        improvements.append({
+            "title": f"Work on: {found['title']}",
+            "detail": found["detail"],
+            "evidence_times": found["times"],
+            "metric": found["key"],
+        })
+        drills.append({
+            "name": f"Fighter {fighter} · {found['drill']}",
+            "prescription": level_rounds(found["drill"], level) or "",
+            "level": level,
+            "level_why": (f"{level} level: {found['title'].lower()} - "
+                          + ("well past the line WarriorIQ names, so start slow and get the shape right."
+                             if level == "Foundation" else "past the line WarriorIQ names.")),
+            "why": found["detail"],
+            "metric": found["key"],
+            "label": found["label"],
+            "measured": found["value"],
+            "opponent": found["theirs"],
+            "goal": found["goal"],
+        })
     return {
         "strengths": strengths,
         "improvements": improvements,
@@ -699,6 +840,9 @@ def build_training_plan(coaching: dict, fighter: str, own: dict) -> list[dict]:
         The old string matching had no branch for pressure or footwork, so the
         two dimensions that separate fighters most got a generic sentence.
         """
+        # A movement finding carries its own goal (_movement_findings).
+        if drill.get("goal"):
+            return str(drill["goal"])
         key = drill.get("metric")
         current = drill.get("measured")
         theirs = drill.get("opponent")

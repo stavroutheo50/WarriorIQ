@@ -240,7 +240,7 @@ document.addEventListener("DOMContentLoaded", function () {
   {#- The coach's own drills first, then WarriorIQ's drill made for this fighter:
       their training profile, and how its number moved since their last fight
       (core/drills.py personalize; owner, 2026-11-30). -#}
-  {% if coach_drills %}<div class="coach-drills"><span>From your coach</span>{% for cd in coach_drills %}<div class="coach-drill"><strong>{{ cd.title }}</strong>{% if cd.instructions %}<p>{{ cd.instructions }}</p>{% endif %}</div>{% endfor %}</div>{% endif %}
+  {% if coach_drills %}<div class="coach-drills"><span>Your own drills</span>{% for cd in coach_drills %}<div class="coach-drill"><strong>{{ cd.title }}</strong>{% if cd.instructions %}<p>{{ cd.instructions }}</p>{% endif %}</div>{% endfor %}</div>{% endif %}
   {% if ff.drill %}{% set fd = personalize_drill(ff.drill, fighter_setup|default({}, true), (drill_progress|default({}, true)).get(ff.drill.metric)) %}<div class="fix-first-drill">
     <div class="drill-top"><span>{% if coach_drills %}WarriorIQ's drill{% else %}Your drill{% endif %}</span><strong>{{ fd.name }}</strong></div>
     {#- Where this fighter is on the drill's three levels (core/drills.py). -#}

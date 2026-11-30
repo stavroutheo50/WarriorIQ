@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 
 from core.coaching import POSE_DIMENSIONS, metric_goal
 
-MAX_MISSIONS = 3
+MAX_MISSIONS = 4
 
 
 def _strip_fighter(name: str) -> str:
@@ -352,6 +352,11 @@ _FAULT_WORDS = (
     ("footwork_body_lengths_per_second", ("moving your feet", "footwork")),
 )
 _FAULT_LABELS = {key: label for key, label, _reference, _drill, _prescription in POSE_DIMENSIONS}
+# The movement findings (core.coaching._movement_findings, 2026-11-30) can keep
+# coming back too.
+_FAULT_LABELS.update({"standing_still": "Standing still", "pace_fade": "Pace dropping by the end",
+                      "backing_off": "Backing off more than going forward",
+                      "few_angles": "Going straight back", "off_balance": "Off-balance moments"})
 
 
 def _named_faults(report: dict, fighter: str) -> set[str]:
