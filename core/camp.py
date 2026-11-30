@@ -49,6 +49,8 @@ def missions_from_report(report: dict, fighter: str) -> dict:
         missions.append({
             "title": _strip_fighter(str(drill.get("name") or _strip_block(str(block.get("focus") or "")))),
             "exercise": drill.get("prescription"),
+            # Foundation, Build or Sharpen (core/drills.py); None on older reports.
+            "level": drill.get("level"),
             "why": drill.get("why"),
             "target": block.get("goal"),
             "metric": drill.get("metric"),
@@ -289,6 +291,7 @@ def mission_board(camp: dict, assignments: list[dict], linked: dict, results: di
         cards.append({
             "stage": "new", "assignment": None, "index": index,
             "title": mission["title"], "detail": mission.get("exercise"), "why": mission.get("why"),
+            "level": mission.get("level"),
             "target": mission.get("target"), "evidence_seconds": mission.get("evidence_seconds"),
             "sessions": 0, "progress": mission_progress(mission.get("metric"), mission.get("measured")),
         })

@@ -1854,9 +1854,14 @@ def fix_first(report: dict, fighter: str, *, training_items: int | None = None) 
             "name": str(drill.get("name") or "").split(" · ", 1)[-1],
             "prescription": str(drill.get("prescription") or ""),
             "goal": str((plan or {}).get("goal") or ""),
-            # Set it up, do it, a clean rep, reset (core/drills.py); None for
-            # drills that have no step-by-step version yet.
-            "how": drill_steps(str(drill.get("name") or "")),
+            # Foundation, Build or Sharpen, and the number it was set from
+            # (core.drills.drill_level). Reports made before levels have none.
+            "level": drill.get("level"),
+            "level_why": drill.get("level_why"),
+            "metric": drill.get("metric"),
+            # Set it up, do it, a clean rep, reset (core/drills.py), in the
+            # words of this fight's sport; None for drills with no steps yet.
+            "how": drill_steps(str(drill.get("name") or ""), (report.get("scorecard") or {}).get("sport")),
         }
     return card
 

@@ -71,7 +71,8 @@ from core.config import (
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
 from core.release_validation import assess_end_to_end_validation, end_to_end_metadata
-from core.db import set_pinned_fighter
+from core.db import (add_coach_drill, list_coach_drills, remove_coach_drill, set_pinned_fighter,
+                     update_fighter_training)
 from core.db import (check_email_verification_code, code_attempts_left, new_account_ids_between,
                      unverified_account_ids_between, update_weekly_email, weekly_email_account_ids)
 from core.db import (
@@ -110,7 +111,8 @@ from core.db import (
 from core.evidence_trust import accepted_model_event, report_evidence_trust
 from core.fight_stats import normalize_outcome, summarize_fight_events
 from core.coaching import POSE_DIMENSIONS, build_coaching, build_training_plan, coaching_gaps
-from core.drills import drill_steps
+from core.coaching import MIN_EFFECT as COACHING_MIN_EFFECT
+from core.drills import (EXPERIENCE, STANCES, TRAINS_WITH, clean_setup, drill_progress, drill_steps, personalize)
 from core.guard import reconcile_report_guard
 from core.generalship import movement_comparison
 from core.fight_presence import attach_plausibility
@@ -456,6 +458,7 @@ templates.env.globals["movement_comparison"] = movement_comparison
 templates.env.globals["coaching_gaps"] = coaching_gaps
 # The report's top card: the one fault, its moment and its drill (core/report.py).
 templates.env.globals["fix_first"] = fix_first
+templates.env.globals["personalize_drill"] = personalize
 templates.env.globals["scout"] = scout
 templates.env.globals["did_well"] = did_well
 # Missing measurements, each reason once (core/metric_catalog.py).
@@ -7511,10 +7514,30 @@ def result_page(request: Request, job_id: str):
     # so the page answers "am I better than last time" without becoming the
     # coach's squad view. See core/squad.py.
     _profile = _profile_id(request)
+    _earlier = _previous_fights_excluding_copies(_profile, job_id) if _profile is not None else []
     progress_since_last = (
-        compare_with_previous(report, _previous_fights_excluding_copies(_profile, job_id), job_id)
+        compare_with_previous(report, _earlier, job_id)
         if _profile is not None else {"available": False}
     )
+    # The drill made for this fighter (owner, 2026-11-30): their training
+    # profile, their coach's own drills, and how the drill's number moved
+    # since their last fight of the same sport (core/drills.py personalize).
+    _this_fight = next((f for f in _earlier if f.get("job_id") == job_id), None) or {}
+    _fighter_id = _this_fight.get("fighter_id")
+    fighter_setup = _training_setup(_profile, _fighter_id)
+    coach_drills = list_coach_drills(_profile, int(_fighter_id)) if _profile is not None and _fighter_id else []
+    drill_progress_by_metric = {}
+    _previous_id = progress_since_last.get("previous_job_id") if progress_since_last.get("available") else None
+    _previous_fight = next((f for f in _earlier if f.get("job_id") == _previous_id), None) if _previous_id else None
+    if _previous_fight:
+        try:
+            _previous_report = json.loads(Path(str(_previous_fight.get("report_path") or "")).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _previous_report = None
+        for _metric in ("guard_index", "balance_index"):
+            found = drill_progress(report, _previous_report, _metric, COACHING_MIN_EFFECT.get(_metric))
+            if found:
+                drill_progress_by_metric[_metric] = found
     # No coach link for a report that did not work (C3, QA 2026-10-11).
     can_share = bool(_account(request) and report_access.get("can_share")
                      and _numbers_state(report)["state"] not in FAILED_NUMBER_STATES)
@@ -7585,6 +7608,9 @@ def result_page(request: Request, job_id: str):
             (report.get("scorecard") or {}).get("sport") or _job_sport(job) or "kickboxing"
         )["withheld_families"],
         "progress_since_last": progress_since_last,
+        "fighter_setup": fighter_setup,
+        "coach_drills": coach_drills,
+        "drill_progress": drill_progress_by_metric,
         "moment_count": len(coaching_moments(
             report, _moment_fighters(report),
             str(report_access.get("report_tier") or ""), report_access.get("coaching_items"))),
@@ -9048,6 +9074,61 @@ def pin_fighter(request: Request, fighter_id: int, next: str = Form("/camp")):
     return RedirectResponse(_safe_next(next or "/camp"), status_code=303)
 
 
+def _coach_plan(request: Request) -> bool:
+    """Coach and Gym plans: more than one fighter (Gym has no limit)."""
+    limit = (_request_plan(request) or {}).get("roster_limit", 1)
+    return limit is None or int(limit) > 1
+
+
+@app.post("/fighters/{fighter_id}/training", dependencies=[Depends(require_csrf)])
+def save_fighter_training(request: Request, fighter_id: int, stance: str = Form(""),
+                          experience: str = Form(""), trains_with: str = Form(""),
+                          sessions_per_week: str = Form(""), next: str = Form("/camp")):
+    """A fighter's training profile: how WarriorIQ's drills are put to them (core/drills.py)."""
+    profile_id = _profile_id(request)
+    if profile_id is None:
+        return RedirectResponse("/login", status_code=303)
+    if get_fighter(profile_id, fighter_id) is None:
+        raise HTTPException(404)
+    update_fighter_training(profile_id, fighter_id, clean_setup(stance, experience, trains_with, sessions_per_week))
+    return RedirectResponse(_safe_next(next or "/camp"), status_code=303)
+
+
+@app.post("/fighters/{fighter_id}/coach-drills", dependencies=[Depends(require_csrf)])
+def add_fighter_coach_drill(request: Request, fighter_id: int, title: str = Form(""),
+                            instructions: str = Form(""), next: str = Form("/camp")):
+    """A drill the coach writes for one fighter; shown before WarriorIQ's own."""
+    _enforce_rate_limit(request, "coach-drill", 30, 600)
+    profile_id = _profile_id(request)
+    if profile_id is None:
+        return RedirectResponse("/login", status_code=303)
+    if not _coach_plan(request):
+        raise HTTPException(403, "Coach drills come with the Coach and Gym plans.")
+    if get_fighter(profile_id, fighter_id) is None:
+        raise HTTPException(404)
+    add_coach_drill(profile_id, fighter_id, title, instructions)
+    return RedirectResponse(_safe_next(next or "/camp"), status_code=303)
+
+
+@app.post("/coach-drills/{drill_id}/remove", dependencies=[Depends(require_csrf)])
+def remove_fighter_coach_drill(request: Request, drill_id: int, next: str = Form("/camp")):
+    profile_id = _profile_id(request)
+    if profile_id is None:
+        return RedirectResponse("/login", status_code=303)
+    if not remove_coach_drill(profile_id, drill_id):
+        raise HTTPException(404)
+    return RedirectResponse(_safe_next(next or "/camp"), status_code=303)
+
+
+def _training_setup(profile_id: int | None, fighter_id) -> dict:
+    """The fighter's saved training profile, or no answers."""
+    fighter = get_fighter(profile_id, int(fighter_id)) if profile_id is not None and fighter_id is not None else None
+    if not fighter:
+        return clean_setup()
+    return clean_setup(fighter.get("stance"), fighter.get("experience"),
+                       fighter.get("trains_with"), fighter.get("sessions_per_week"))
+
+
 def _athlete_fighter_id(fights: list[dict]) -> int | None:
     """The roster fighter this page follows: the one most fights are filed under."""
     ids = Counter(fight["fighter_id"] for fight in fights if fight.get("fighter_id") is not None)
@@ -9669,6 +9750,23 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
             counted[item["assignment_id"]] = counted.get(item["assignment_id"], 0) + 1
     today = datetime.now(timezone.utc).date()
     board = mission_board(camp, assignments, linked, results, counted)
+    # The selected fighter's training profile and their coach's drills
+    # (owner, 2026-11-30): new missions are the drill made for this fighter.
+    # Before any fight is filed, the pinned fighter or the only one on the
+    # roster: a new athlete fills in their profile before their first report.
+    training_id = athlete_id
+    if training_id is None:
+        roster_now = list_fighters(profile_id)
+        training_id = (profile.get("pinned_fighter_id")
+                       if any(f["id"] == profile.get("pinned_fighter_id") for f in roster_now)
+                       else roster_now[0]["id"] if len(roster_now) == 1 else None)
+    training_fighter = get_fighter(profile_id, int(training_id)) if training_id is not None else None
+    fighter_setup = _training_setup(profile_id, training_id)
+    for card in board:
+        if card.get("stage") == "new" and card.get("detail"):
+            made = personalize({"name": card["title"], "prescription": card["detail"], "level": card.get("level"),
+                                "how": drill_steps(card["title"])}, fighter_setup)
+            card.update(detail=made["prescription"], level=made.get("level"), notes=made.get("notes") or [])
     points = list_points(profile_id)
     return templates.TemplateResponse(
         request=request, name="camp.html",
@@ -9683,6 +9781,11 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
             "camp": camp,
             "recurring": recurring,
             "roster_tabs": tabs,
+            "training_fighter": training_fighter,
+            "fighter_setup": fighter_setup,
+            "coach_drills": list_coach_drills(profile_id, int(training_fighter["id"])) if training_fighter else [],
+            "can_write_drills": _coach_plan(request),
+            "setup_choices": {"stance": STANCES, "experience": EXPERIENCE, "trains_with": TRAINS_WITH},
             "standing": camp_standing(points, sessions, today),
             # The last 30, 60 and 90 days (app/progress_periods.py).
             "periods": period_summary(progress.get("points") or [], sessions),
