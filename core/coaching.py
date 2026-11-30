@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from core.metric_catalog import BY_KEY
 from core.types import StrikeEvent
+from core.drills import drill_level, level_rounds
 
 
 
@@ -131,6 +132,20 @@ REFERENCE_SPREADS = 1.0
 # guard there is how the sport is fought - ranking it as a fault, as for a
 # boxer or a K-1 fighter, gave taekwondo players the wrong drill.
 STYLE_IN_SPORT = {"taekwondo": frozenset({"guard_index"})}
+
+
+def _level_why(label: str, key: str, mine: float, flag_line: float | None, level: str) -> str:
+    """Why this level: the fighter's own number against the line it was set from."""
+    name = label.replace(" (experimental)", "").lower()
+    shown = f"{mine * 100:.0f}%"
+    if flag_line is None:
+        return f"{level} level: your {name} was {shown}, behind your opponent's."
+    line = f"{flag_line * 100:.0f}%"
+    if level == "Foundation":
+        return f"Foundation level: your {name} was {shown}, under half the {line} line WarriorIQ flags - get the shape right before the speed."
+    if level == "Build":
+        return f"Build level: your {name} was {shown}, under the {line} line WarriorIQ flags."
+    return f"Sharpen level: your {name} was {shown}, over the {line} line but behind your opponent's - the same shape at fight pace."
 
 
 def clear_difference(key: str, mine: float, theirs: float, own: dict | None = None,
@@ -389,9 +404,17 @@ def build_pose_coaching(fighter: str, own: dict, opponent: dict | None = None,
             # under it (core.report.fix_first) rather than guess by position.
             "metric": _key,
         })
+        # How much of the drill, from how far below the flag line the number
+        # sits (core.drills.drill_level): far below gets the slow version,
+        # just behind the opponent the fight-pace one (2026-11-30).
+        flag_line = _flag_level(_key)
+        level = drill_level(_key, float(_mine), flag_line)
+        prescription = level_rounds(drill, level) or prescription
         drills.append({
             "name": f"Fighter {fighter} · {drill}",
             "prescription": prescription,
+            "level": level,
+            "level_why": _level_why(label, _key, float(_mine), flag_line, level),
             "why": detail,
             # Carried through so the training plan reads the number off the
             # measurement instead of matching words in the drill's name - which

@@ -46,3 +46,17 @@ body main .result-hero h1.result-title { display: inline; margin: 0 0 0 10px !im
 
 /* A way on from a report that could not measure (walkthrough, 2026-11-29). */
 .notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 14px 0 0; }
+
+/* The drill made for this fighter (2026-11-30): its level, why, and the
+   fighter's own notes; the coach's drills above it. */
+.fix-first-drill .drill-level { display: inline-block; margin: 0 0 8px; padding: 3px 10px; border-radius: 999px; font-style: normal;
+  font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--wiq-line-soft); color: var(--glass-text-soft); }
+.fix-first-drill .drill-level-foundation { border-color: var(--wiq-a); color: var(--wiq-a); }
+.fix-first-drill .drill-level-sharpen { border-color: var(--wiq-b); color: var(--wiq-b); }
+.fix-first-drill small { display: block; margin: 4px 0 0; color: var(--glass-text-soft); font-size: 13px; line-height: 1.5; }
+.fix-first-drill .drill-personal { color: var(--wiq-text); }
+.coach-drills { margin: 0 0 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--wiq-a); background: var(--wiq-field-bg); }
+.coach-drills > span { display: block; color: var(--wiq-a); font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .8px; }
+.coach-drill + .coach-drill { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--wiq-line-soft); }
+.coach-drill strong { display: block; margin: 4px 0; font-size: 17px; }
+.coach-drill p { margin: 0; white-space: pre-line; color: var(--glass-text-soft); }

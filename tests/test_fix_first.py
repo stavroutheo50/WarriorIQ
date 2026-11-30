@@ -36,7 +36,9 @@ class FixFirstTests(unittest.TestCase):
         self.assertEqual(card["more_moments"], 2)
         self.assertEqual(card["drill"], {"name": "Hands-home rounds",
                                          "prescription": "3 x 2 min: return both hands to the chin.",
-                                         "goal": "Raise guard from 22% to 30%.", "how": None})
+                                         "goal": "Raise guard from 22% to 30%.", "how": None,
+                                         # Older drills carry no level (core/drills.py, 2026-11-30).
+                                         "level": None, "level_why": None, "metric": "guard_index"})
 
     def test_older_reports_match_the_drill_by_its_sentence(self):
         report = _report()

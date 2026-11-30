@@ -581,6 +581,29 @@ def _init_db_schema() -> None:
             # person's fights, and upgrading somebody to a coach account they
             # did not ask for would offer them seats they are not paying for.
             con.execute("ALTER TABLE profiles ADD COLUMN account_type TEXT NOT NULL DEFAULT 'athlete'")
+        # A fighter's training profile (owner, 2026-11-30: "more personal
+        # exercises"): stance, experience, what they train with and sessions a
+        # week, given once on Fight Camp. All nullable - unknown until answered,
+        # and a fighter with no answers gets the drills exactly as before.
+        fighter_columns = {row[1] for row in con.execute("PRAGMA table_info(fighters)").fetchall()}
+        for column in ("stance", "experience", "trains_with", "sessions_per_week"):
+            if column not in fighter_columns:
+                con.execute(f"ALTER TABLE fighters ADD COLUMN {column} "
+                            f"{'INTEGER' if column == 'sessions_per_week' else 'TEXT'}")
+        # Drills a coach writes for one fighter, shown before WarriorIQ's own.
+        # Removed drills are kept (archived) so nothing a coach wrote vanishes
+        # from the database by a mis-tap.
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS coach_drills (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id INTEGER NOT NULL,
+                fighter_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                instructions TEXT NOT NULL DEFAULT '',
+                archived INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )""")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_coach_drills_fighter ON coach_drills(profile_id, fighter_id)")
         story_columns = {row[1] for row in con.execute("PRAGMA table_info(story_shares)").fetchall()}
         if "on_profile_at" not in story_columns:
             # When the owner put this fight link on their athlete page; NULL
@@ -2818,6 +2841,7 @@ def delete_account(account_id: int) -> dict | None:
         con.execute(
             "DELETE FROM athlete_ratings WHERE fighter_id IN"
             " (SELECT id FROM fighters WHERE profile_id=?)", (profile_id,))
+        con.execute("DELETE FROM coach_drills WHERE profile_id=?", (profile_id,))
         con.execute("DELETE FROM fighters WHERE profile_id=?", (profile_id,))
         con.execute("DELETE FROM camp_missions WHERE profile_id=?", (profile_id,))
         con.execute("DELETE FROM story_shares WHERE profile_id=?", (profile_id,))
@@ -2922,6 +2946,62 @@ def get_fighter(profile_id: int, fighter_id: int) -> dict | None:
     return dict(row) if row else None
 
 
+def update_fighter_training(profile_id: int, fighter_id: int, setup: dict) -> bool:
+    """Save a fighter's training profile (core.drills.clean_setup answers)."""
+    init_db()
+    with connection() as con:
+        changed = con.execute(
+            "UPDATE fighters SET stance=?, experience=?, trains_with=?, sessions_per_week=? "
+            "WHERE id=? AND profile_id=?",
+            (setup.get("stance"), setup.get("experience"), setup.get("trains_with"),
+             setup.get("sessions_per_week"), int(fighter_id), profile_id),
+        ).rowcount
+    return bool(changed)
+
+
+MAX_COACH_DRILLS = 10
+
+
+def list_coach_drills(profile_id: int, fighter_id: int) -> list[dict]:
+    """A fighter's coach drills, oldest first, the way the coach wrote them."""
+    init_db()
+    with connection() as con:
+        rows = con.execute(
+            "SELECT * FROM coach_drills WHERE profile_id=? AND fighter_id=? AND archived=0 ORDER BY id",
+            (profile_id, int(fighter_id)),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def add_coach_drill(profile_id: int, fighter_id: int, title: str, instructions: str) -> dict | None:
+    """Add a coach drill for a fighter in this workspace; None if it cannot be added."""
+    title = " ".join(str(title or "").split())[:80]
+    instructions = str(instructions or "").strip()[:600]
+    if not title or get_fighter(profile_id, fighter_id) is None:
+        return None
+    if len(list_coach_drills(profile_id, fighter_id)) >= MAX_COACH_DRILLS:
+        return None
+    now = datetime.now(timezone.utc).isoformat()
+    with connection() as con:
+        cursor = con.execute(
+            "INSERT INTO coach_drills(profile_id, fighter_id, title, instructions, created_at) VALUES(?,?,?,?,?)",
+            (profile_id, int(fighter_id), title, instructions, now),
+        )
+        row = con.execute("SELECT * FROM coach_drills WHERE id=?", (cursor.lastrowid,)).fetchone()
+    return dict(row) if row else None
+
+
+def remove_coach_drill(profile_id: int, drill_id: int) -> bool:
+    """Archive a coach drill in this workspace."""
+    init_db()
+    with connection() as con:
+        changed = con.execute(
+            "UPDATE coach_drills SET archived=1 WHERE id=? AND profile_id=? AND archived=0",
+            (int(drill_id), profile_id),
+        ).rowcount
+    return bool(changed)
+
+
 def archive_fighter(profile_id: int, fighter_id: int) -> bool:
     """Archived, never deleted: their fights still refer to them."""
     init_db()
@@ -2956,6 +3036,7 @@ def delete_fighters(profile_id: int, fighter_ids: list[int]) -> list[dict]:
                     (profile_id, *found))
         con.execute(f"DELETE FROM athlete_sessions WHERE fighter_id IN ({marks})", found)
         con.execute(f"DELETE FROM athlete_ratings WHERE fighter_id IN ({marks})", found)
+        con.execute(f"DELETE FROM coach_drills WHERE profile_id=? AND fighter_id IN ({marks})", (profile_id, *found))
         con.execute(f"DELETE FROM fighters WHERE profile_id=? AND id IN ({marks})", (profile_id, *found))
     return rows
 

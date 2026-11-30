@@ -237,10 +237,15 @@ document.addEventListener("DOMContentLoaded", function () {
   <h2 id="fixFirstTitle">{{ ff.title }}</h2>
   <p class="fix-first-detail">{{ ff.detail }}</p>
   {% if ff.moment_seconds is not none %}<div class="fix-first-moment"><a class="btn" href="/replay/{{ job_id }}?t={{ '%.2f'|format([ff.moment_seconds - 1, 0]|max) }}">Watch it at {{ ff.moment_clock }}</a>{% if ff.moments|length > 1 %}<span class="fix-first-times" aria-label="Other moments in the replay">{% for m in ff.moments[1:] %}<a class="fix-first-time" href="/replay/{{ job_id }}?t={{ '%.2f'|format([m.seconds - 1, 0]|max) }}">{{ m.clock }}</a>{% endfor %}</span>{% if ff.more_moments > ff.moments|length - 1 %}<small class="muted">and {{ ff.more_moments - (ff.moments|length - 1) }} more in the replay</small>{% endif %}{% endif %}</div>{% endif %}
-  {% if ff.drill %}<div class="fix-first-drill"><span>Your drill</span><strong>{{ ff.drill.name }}</strong><p>{{ ff.drill.prescription }}</p>{% if ff.drill.goal %}<small>Goal: {{ ff.drill.goal }}</small>{% endif %}
-    {% if ff.drill.how %}<ol class="drill-steps">{% for step in ff.drill.how.steps %}<li><b>{{ step.label }}</b><span>{{ step.text }}</span></li>{% endfor %}</ol>
-    <p class="drill-note"><b>Orthodox or southpaw</b> {{ ff.drill.how.stance }}</p>
-    <p class="drill-note">{{ ff.drill.how.solo }}</p>{% endif %}</div>{% endif %}
+  {#- The coach's own drills first, then WarriorIQ's drill made for this fighter:
+      their training profile, and how its number moved since their last fight
+      (core/drills.py personalize; owner, 2026-11-30). -#}
+  {% if coach_drills %}<div class="coach-drills"><span>From your coach</span>{% for cd in coach_drills %}<div class="coach-drill"><strong>{{ cd.title }}</strong>{% if cd.instructions %}<p>{{ cd.instructions }}</p>{% endif %}</div>{% endfor %}</div>{% endif %}
+  {% if ff.drill %}{% set fd = personalize_drill(ff.drill, fighter_setup|default({}, true), (drill_progress|default({}, true)).get(ff.drill.metric)) %}<div class="fix-first-drill"><span>{% if coach_drills %}WarriorIQ's drill{% else %}Your drill{% endif %}</span><strong>{{ fd.name }}</strong>{% if fd.level %}<em class="drill-level drill-level-{{ fd.level|lower }}">{{ fd.level }}</em>{% endif %}<p>{{ fd.prescription }}</p>{% if fd.level_why %}<small class="drill-level-why">{{ fd.level_why }}</small>{% endif %}{% for note in fd.notes %}<small class="drill-personal">{{ note }}</small>{% endfor %}{% if fd.goal %}<small>Goal: {{ fd.goal }}</small>{% endif %}
+    {% if fd.how %}<ol class="drill-steps">{% for step in fd.how.steps %}<li><b>{{ step.label }}</b><span>{{ step.text }}</span></li>{% endfor %}</ol>
+    <p class="drill-note"><b>{% if fd.how.stance_label %}You fight {{ fd.how.stance_label|lower }}{% else %}Orthodox or southpaw{% endif %}</b> {{ fd.how.stance }}</p>
+    {% if fd.how.solo %}<p class="drill-note">{{ fd.how.solo }}</p>{% endif %}{% endif %}
+    {% if not fighter_setup or not (fighter_setup.stance or fighter_setup.experience or fighter_setup.trains_with or fighter_setup.sessions_per_week) %}<p class="drill-note"><a class="text-link" href="/camp#training-profile">Tell WarriorIQ your stance, level and what you train with</a> to get this drill made for you.</p>{% endif %}</div>{% endif %}
   <p class="small muted">Measured from your video. A second pair of eyes, not a replacement for your coach.</p>
 </section>
 {#- One thing to keep beside the one to fix (core.report.did_well): the
