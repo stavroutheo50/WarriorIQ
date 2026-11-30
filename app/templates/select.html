@@ -128,8 +128,11 @@
   }));
 })();
 // Desktop: Start moves into the side column so it is on screen beside the
-// picture (D6). Without this script it stays under the picture, as on phones.
-(()=>{const choice=document.querySelector('.analysis-choice'),guide=document.querySelector('.fighter-lock-guide'),keys=guide&&guide.querySelector('.fighter-key');if(choice&&guide&&window.matchMedia&&matchMedia('(min-width: 921px)').matches){if(keys)keys.after(choice);else guide.append(choice);const soloToggle=guide.querySelector('.solo-toggle');if(soloToggle)choice.after(soloToggle)}})();
+// picture (D6). Phones: it moves up to just under the picture and its Start
+// over / Redraw buttons - in the page's own order it came after the fighter
+// list and the solo option, off screen when the page said "press Start"
+// (phone review, 2026-11-30). Without this script it stays at the bottom.
+(()=>{const choice=document.querySelector('.analysis-choice'),guide=document.querySelector('.fighter-lock-guide'),keys=guide&&guide.querySelector('.fighter-key');if(!choice||!guide||!window.matchMedia)return;if(matchMedia('(min-width: 921px)').matches){if(keys)keys.after(choice);else guide.append(choice);const soloToggle=guide.querySelector('.solo-toggle');if(soloToggle)choice.after(soloToggle)}else{const edits=document.querySelector('.selection-edit-actions');if(edits){edits.after(choice);choice.classList.add('analysis-choice-inline')}}})();
 const jobId={{job_id|tojson}},videoWidth={{job.video_width}},videoHeight={{job.video_height}};
 const image=document.getElementById('frame'),stage=document.getElementById('stage'),canvas=document.getElementById('canvas'),ctx=canvas.getContext('2d');
 const keyA=document.getElementById('keyA'),keyB=document.getElementById('keyB'),keyNameA=document.querySelector('.fighter-key-item.fighter-a strong'),keyNameB=document.querySelector('#keyItemB strong'),pairWarning=document.getElementById('pairWarning');
@@ -201,7 +204,8 @@ function toVideo(box){const view=imageViewport();return[(box[0]-view.left)/view.
 // inside the top-left corner, which is exactly where a fighter's head is, and
 // two fighters standing close put both labels on top of each other.
 const labelSlots=[];
-function drawBox(box,label,color){if(!box)return;const[x1,y1,x2,y2]=toDisplay(box);ctx.strokeStyle=color;ctx.lineWidth=4;ctx.strokeRect(x1,y1,x2-x1,y2-y1);drawTag(label,color,x1,y1,y2)}
+function drawBox(box,label,color,tag=true){if(!box)return;const[x1,y1,x2,y2]=toDisplay(box);ctx.strokeStyle=color;ctx.lineWidth=4;ctx.strokeRect(x1,y1,x2-x1,y2-y1);if(tag)drawTag(label,color,x1,y1,y2)}
+function tagBox(box,label,color){if(!box)return;const[x1,y1,,y2]=toDisplay(box);drawTag(label,color,x1,y1,y2)}
 function drawTag(label,color,x1,y1,y2){
   ctx.save();ctx.font='700 13px sans-serif';
   // Kept a margin inside the canvas: the stage's rounded, clipped corners
@@ -272,8 +276,8 @@ function aIsRed(){return document.querySelector('input[name="cornerA"]:checked')
 document.querySelectorAll('input[name="cornerA"]').forEach(input=>input.addEventListener('change',()=>draw()));
 function draw(){
   // CSS pixels, not canvas.width/height - the context is scaled in fit().
-  ctx.clearRect(0,0,cssWidth,cssHeight);labelSlots.length=0;drawCandidates();drawBox(boxA,`A \u00b7 ${tagFor('A')}`,aIsRed()?'#ff6470':'#55a7ff');drawBox(boxB,`B \u00b7 ${tagFor('B')}`,aIsRed()?'#55a7ff':'#ff6470');
-  if(boxA&&mode!=='A_DRAW')drawLockCorners(boxA,'#9ad1ff');if(boxB&&mode==='READY')drawLockCorners(boxB,'#ffd987');if(tempBox)drawBox(toVideo(tempBox),mode==='A_DRAW'?'Drawing A':'Drawing B','#ffffff');drawReticle();
+  ctx.clearRect(0,0,cssWidth,cssHeight);labelSlots.length=0;drawCandidates();/* Frames and corner marks first, name tags last: drawn box by box, a frame crossed the other tag on a small phone picture (2026-11-30). */const colA=aIsRed()?'#ff6470':'#55a7ff',colB=aIsRed()?'#55a7ff':'#ff6470';drawBox(boxA,'',colA,false);drawBox(boxB,'',colB,false);
+  if(boxA&&mode!=='A_DRAW')drawLockCorners(boxA,'#9ad1ff');if(boxB&&mode==='READY')drawLockCorners(boxB,'#ffd987');tagBox(boxA,`A \u00b7 ${tagFor('A')}`,colA);tagBox(boxB,`B \u00b7 ${tagFor('B')}`,colB);if(tempBox)drawBox(toVideo(tempBox),mode==='A_DRAW'?'Drawing A':'Drawing B','#ffffff');drawReticle();
   const valid=selectionIsValid(),detected=valid&&detectorMatch(boxA)&&(solo||detectorMatch(boxB));startBtn.disabled=starting||!valid;startReason.textContent=startReasonText(valid);startReason.hidden=!startReason.textContent;redrawB.hidden=!boxA||solo;redrawA.hidden=!boxA&&!tempBox;
   // The side cards follow the boxes. They said "Draw this fighter first" with
   // both fighters already locked.
