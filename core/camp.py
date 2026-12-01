@@ -116,7 +116,9 @@ RANKS = ((1, "Rookie"), (3, "Prospect"), (5, "Contender"), (8, "Challenger"), (1
 # What each kind of ledger entry is called on the page (core.db.award_points
 # reasons, and redeem_points_for_analysis's spend).
 _POINT_REASONS = {"session": "Training session", "mission_done": "Mission finished",
-                  "improved": "Your fight showed the improvement", "redeem_analysis": "Extra analysis"}
+                  "improved": "Your fight showed the improvement", "redeem_analysis": "Extra analysis",
+                  # core/referrals.py (2026-12-01)
+                  "invited": "A training partner you invited analysed their first fight"}
 
 # How far a number has to move to count as improved rather than noise, in
 # the units it is stored in: a share (guard 0.10 -> 0.13 is 3 points), the

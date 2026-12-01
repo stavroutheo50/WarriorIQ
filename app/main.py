@@ -113,7 +113,9 @@ from core.fight_stats import normalize_outcome, summarize_fight_events
 from core.coaching import POSE_DIMENSIONS, build_coaching, build_training_plan, coaching_gaps
 from core.coaching import MIN_EFFECT as COACHING_MIN_EFFECT
 from core.bounces import check_mailboxes as check_bounce_mailboxes
-from core.db import last_security_event_at, record_email_bounce
+from core import referrals
+from core.db import (last_security_event_at, points_since, record_email_bounce, referral_inviter_ids,
+                     referred_accounts, set_referred_by)
 from core.drills import (EXPERIENCE, STANCES, TRAINS_WITH, clean_setup, drill_progress, drill_steps, personalize)
 from core.guard import reconcile_report_guard
 from core.generalship import movement_comparison
@@ -462,6 +464,7 @@ templates.env.globals["coaching_gaps"] = coaching_gaps
 # The report's top card: the one fault, its moment and its drill (core/report.py).
 templates.env.globals["fix_first"] = fix_first
 templates.env.globals["more_training"] = more_training
+templates.env.globals["invite_info"] = lambda request: _invite_info(_account(request))
 templates.env.globals["personalize_drill"] = personalize
 
 
@@ -2347,6 +2350,11 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
             _send_weekly_emails(datetime.now(timezone.utc))
         except Exception:                                               # noqa: BLE001
             LOGGER.exception("weekly_email_sweep_failed")
+        # Points for invites whose partner has now analysed a fight (core/referrals.py).
+        try:
+            _reward_referrals(datetime.now(timezone.utc))
+        except Exception:                                               # noqa: BLE001
+            LOGGER.exception("referral_reward_sweep_failed")
         # The training notes that bring people back (app/comeback_email.py) and
         # the second first-video note: after the weekly email, so they yield to it.
         try:
@@ -4000,6 +4008,7 @@ async def social_auth_callback(request: Request, provider: str):
             account_id=int(account["id"]),
             metadata={"policy_version": SETTINGS.policy_version, "provider": identity.provider},
         )
+        _attach_referral(request, account)
     elif not policies_outdated(account):
         # Recorded only when this account has accepted the current version.
         # It used to be written on every social sign-in, so an account behind
@@ -4076,6 +4085,75 @@ def _send_verification_link(base: str, account: dict, *, reminder: bool = False)
         return send_transactional_email(account["email"], subject, body)
     except Exception:
         return False
+
+
+# --- Invite a training partner (core/referrals.py, 2026-12-01) ----------------
+
+def _invite_link(account: dict) -> str:
+    base = (SETTINGS.public_base_url or "https://warrioriq.eu").rstrip("/")
+    return f"{base}/invite/{referrals.make_code(int(account['id']), _session_secret())}"
+
+
+def _invite_info(account: dict | None) -> dict | None:
+    """The invite card's link and counts, for a signed-in account."""
+    if not account:
+        return None
+    invited = referred_accounts(int(account["id"]))
+    link = _invite_link(account)
+    return {"link": link, "share_text": referrals.share_text(link), "points": referrals.INVITE_POINTS,
+            "joined": len(invited), "analysed": sum(1 for row in invited if row["has_fight"])}
+
+
+def _attach_referral(request: Request, account: dict) -> None:
+    """At sign-up: remember who invited this new account, from the invite cookie."""
+    inviter_id = referrals.read_code(request.cookies.get(referrals.COOKIE, ""), _session_secret())
+    if inviter_id is None or not set_referred_by(int(account["id"]), inviter_id):
+        return
+    record_security_event(referrals.JOINED_EVENT, account_id=int(account["id"]), resource_type="account",
+                          resource_id=str(inviter_id))
+
+
+def _reward_referrals(now: datetime) -> int:
+    """Points to inviters whose partner has a confirmed email and a saved fight."""
+    since = (now - timedelta(days=30)).isoformat()
+    given = 0
+    for inviter_id in referral_inviter_ids():
+        inviter = get_account(inviter_id) or {}
+        profile_id = int(inviter.get("profile_id") or 0)
+        if not profile_id or inviter.get("account_status", "active") != "active":
+            continue
+        for row in referred_accounts(inviter_id):
+            if not row["has_fight"] or row.get("account_status", "active") != "active":
+                continue
+            if SETTINGS.require_email_verification and not row.get("email_verified_at"):
+                continue
+            if points_since(profile_id, referrals.REWARD_REASON, since) >= referrals.MAX_REWARDS_PER_30_DAYS:
+                break
+            if award_points(profile_id, referrals.INVITE_POINTS, referrals.REWARD_REASON, str(row["id"])):
+                record_security_event(referrals.REWARDED_EVENT, account_id=inviter_id, resource_type="account",
+                                      resource_id=str(row["id"]))
+                given += 1
+    return given
+
+
+@app.get("/invite/{code}", response_class=HTMLResponse)
+def invite_page(request: Request, code: str):
+    """Where an invite link lands: who invited you, and the way in."""
+    inviter_id = referrals.read_code(code, _session_secret())
+    inviter = get_account(inviter_id) if inviter_id is not None else None
+    if not inviter or inviter.get("account_status", "active") != "active":
+        return RedirectResponse("/", status_code=303)
+    if _account(request):
+        # Already has an account: an invite is for someone new.
+        return RedirectResponse("/camp", status_code=303)
+    name = " ".join(str((get_profile(int(inviter.get("profile_id") or 0)) or {}).get("display_name") or "").split())
+    if name == SETTINGS.default_profile_name:
+        name = ""   # the placeholder every profile starts with is not a name
+    response = templates.TemplateResponse(request=request, name="invite.html", context={
+        "request": request, "inviter_name": name[:40] or None, "signed_in": False})
+    response.set_cookie(referrals.COOKIE, code[:40], max_age=60 * 60 * 24 * referrals.COOKIE_DAYS,
+                        httponly=True, samesite="lax", secure=_request_is_secure(request))
+    return response
 
 
 def _verification_code_hash(account_id: int, code: str) -> str:
@@ -4269,6 +4347,7 @@ def signup(
             current_status=status,
         )
     record_security_event("account_created", account_id=int(account["id"]), metadata={"policy_version": SETTINGS.policy_version})
+    _attach_referral(request, account)
     if minor:
         record_legal_acceptance(
             "guardian_consent", SETTINGS.policy_version, profile_id=int(account["profile_id"]),

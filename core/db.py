@@ -641,6 +641,10 @@ def _init_db_schema() -> None:
             # "blocked" (refused or filtered by the receiving server) or "full".
             # NULL for every existing account; cleared when the address changes
             # or is confirmed by a code typed from it.
+            # Who invited this account (core/referrals.py, 2026-12-01): an
+            # account id, set once at sign-up through an invite link. NULL for
+            # every existing account and anyone who signed up without one.
+            "referred_by": "INTEGER",
             "email_bounce_kind": "TEXT",
             "email_bounce_at": "TEXT",
             "email_bounce_detail": "TEXT",
@@ -1256,6 +1260,48 @@ def get_account_by_email(email: str) -> dict | None:
     with connection() as con:
         row = con.execute("SELECT * FROM accounts WHERE email=?", (email,)).fetchone()
     return dict(row) if row else None
+
+
+def set_referred_by(account_id: int, inviter_id: int) -> bool:
+    """Record who invited a new account, once; never itself, never an unknown inviter."""
+    if int(account_id) == int(inviter_id):
+        return False
+    init_db()
+    with connection() as con:
+        inviter = con.execute("SELECT id FROM accounts WHERE id=? AND account_status='active'",
+                              (int(inviter_id),)).fetchone()
+        if inviter is None:
+            return False
+        changed = con.execute("UPDATE accounts SET referred_by=? WHERE id=? AND referred_by IS NULL",
+                              (int(inviter_id), int(account_id))).rowcount
+    return bool(changed)
+
+
+def referred_accounts(inviter_id: int) -> list[dict]:
+    """Accounts this one invited: id, profile, confirmed email, and whether they have a saved fight."""
+    init_db()
+    with connection() as con:
+        rows = con.execute(
+            """SELECT a.id, a.profile_id, a.email_verified_at, a.account_status,
+                      EXISTS(SELECT 1 FROM fights f WHERE f.profile_id = a.profile_id) AS has_fight
+               FROM accounts a WHERE a.referred_by=? ORDER BY a.id""", (int(inviter_id),)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def referral_inviter_ids() -> list[int]:
+    """Every account that has invited someone."""
+    init_db()
+    with connection() as con:
+        rows = con.execute("SELECT DISTINCT referred_by FROM accounts WHERE referred_by IS NOT NULL").fetchall()
+    return [int(row[0]) for row in rows]
+
+
+def points_since(profile_id: int, reason: str, since: str) -> int:
+    """How many ledger entries of one reason a profile got since ``since``."""
+    init_db()
+    with connection() as con:
+        return int(con.execute("SELECT COUNT(*) FROM points_ledger WHERE profile_id=? AND reason=? AND created_at>=?",
+                               (int(profile_id), reason, since)).fetchone()[0])
 
 
 BOUNCE_KINDS = ("invalid", "blocked", "full")
