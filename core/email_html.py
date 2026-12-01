@@ -38,6 +38,8 @@ _BUTTON_LABELS = (
     ("/gym/invite/", "See the invitation"),
     ("/progress/", "Follow the analysis"),
     ("/result/", "Open the report"),
+    ("/camp", "Open your training plan"),
+    ("/analyze", "Analyse a fight"),
 )
 
 
@@ -109,18 +111,35 @@ def _button(address: str, label: str) -> str:
         f'<a href="{url}" style="color:{MUTED};word-break:break-all">{html.escape(address)}</a></p>')
 
 
-def render_email_html(subject: str, body: str, base_url: str = "") -> str:
-    """The HTML email for a plain-text `body`, branded, with the logo from `base_url`."""
+# The lines every optional email ends with ("You get this because ...") go in
+# the footer, small, not in the body as if they were the message.
+_FOOTNOTE = re.compile(r"^You get (this|these|training emails|this weekly note)\b", re.IGNORECASE)
+
+
+def render_email_html(subject: str, body: str, base_url: str = "", support: str = "support@warrioriq.eu") -> str:
+    """The HTML email for a plain-text `body`, branded, with the logo from `base_url`.
+
+    2026-12-01 (owner: "make our emails way more professional"): a preview line
+    for the inbox, a sign-off from the team, and a footer with the support
+    address and where to manage emails.
+    """
     base = (base_url or "https://warrioriq.eu").rstrip("/")
     logo = html.escape(f"{base}/static/warrioriq-logo-96.png", quote=True)
     site = html.escape(base.split("://", 1)[-1])
     paragraphs = [part for part in re.split(r"\n\s*\n", body.strip()) if part.strip()]
+    footnotes = [part for part in paragraphs if _FOOTNOTE.match(part.strip())]
+    paragraphs = [part for part in paragraphs if part not in footnotes]
     host = (urlsplit(base).hostname or "").lower()
     content = "".join(_block(part, host) for part in paragraphs)
+    # The inbox shows this line beside the subject; hidden in the message itself.
+    preview = html.escape(next((p.strip().splitlines()[0] for p in paragraphs if not _URL.fullmatch(p.strip())), ""))[:140]
+    support_html = html.escape(support)
+    note = "".join(f"{html.escape(part.strip().split(' Turn ')[0])}<br>" for part in footnotes)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light"><title>{html.escape(subject)}</title></head>
 <body style="margin:0;padding:0;background:#eef1f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#eef1f6">{preview}&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eef1f6">
 <tr><td align="center" style="padding:28px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:18px;overflow:hidden">
@@ -133,10 +152,12 @@ def render_email_html(subject: str, body: str, base_url: str = "") -> str:
 <tr><td style="padding:30px 28px 12px">
 <h1 style="margin:0 0 18px;font-size:21px;line-height:1.3;color:{INK}">{html.escape(subject)}</h1>
 {content}
+<p style="margin:8px 0 0;font-size:15px;line-height:1.6;color:{INK}">The WarriorIQ team</p>
 </td></tr>
-<tr><td style="padding:18px 28px 26px;border-top:1px solid #e6e9ef;font-size:12px;line-height:1.6;color:{MUTED}">
-WarriorIQ &middot; fight video analysis for combat sports<br>
-<a href="{html.escape(base, quote=True)}" style="color:{MUTED}">{site}</a> &middot; This is an automatic message about your account.
+<tr><td style="padding:18px 28px 26px;border-top:1px solid #e6e9ef;font-size:12px;line-height:1.7;color:{MUTED}">
+Questions? Just reply to this email, or write to <a href="mailto:{support_html}" style="color:{MUTED}">{support_html}</a>.<br>
+{note}<a href="{html.escape(base, quote=True)}/settings/privacy" style="color:{MUTED}">Manage your emails</a> &middot; <a href="{html.escape(base, quote=True)}" style="color:{MUTED}">{site}</a><br>
+WarriorIQ &middot; fight video analysis for combat sports
 </td></tr>
 </table>
 </td></tr></table>

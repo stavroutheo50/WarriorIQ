@@ -73,7 +73,7 @@ def test_the_sender_sends_once_per_week(monkeypatch):
     monkeypatch.setattr(web, "_reports_for_profile", lambda profile_id: [
         {"job_id": "j1", "created_at": "2026-11-28T10:00:00+00:00", "report": _fight("j1", "")["report"]}])
     sent = []
-    monkeypatch.setattr(web, "send_transactional_email", lambda to, subject, body: sent.append(to) or True)
+    monkeypatch.setattr(web, "send_transactional_email", lambda to, subject, body, **kw: sent.append(to) or True)
     assert web._send_weekly_emails(MONDAY) == 1
     assert web._send_weekly_emails(MONDAY) == 0                                # already sent this week
     assert web._send_weekly_emails(datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)) == 0   # not Monday

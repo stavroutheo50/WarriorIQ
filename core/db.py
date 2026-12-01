@@ -636,6 +636,14 @@ def _init_db_schema() -> None:
             # The weekly progress email (app/weekly_email.py, 2026-11-26): on
             # unless turned off in Settings. Only the account's own training.
             "weekly_email": "INTEGER NOT NULL DEFAULT 1",
+            # Mail that could not be delivered to this address (core/bounces.py,
+            # 2026-12-01): "invalid" (no such mailbox - most likely mistyped),
+            # "blocked" (refused or filtered by the receiving server) or "full".
+            # NULL for every existing account; cleared when the address changes
+            # or is confirmed by a code typed from it.
+            "email_bounce_kind": "TEXT",
+            "email_bounce_at": "TEXT",
+            "email_bounce_detail": "TEXT",
             "cookie_analytics": "INTEGER NOT NULL DEFAULT 0",
             "cookie_marketing": "INTEGER NOT NULL DEFAULT 0",
             "account_status": "TEXT NOT NULL DEFAULT 'active'",
@@ -1250,6 +1258,39 @@ def get_account_by_email(email: str) -> dict | None:
     return dict(row) if row else None
 
 
+BOUNCE_KINDS = ("invalid", "blocked", "full")
+
+
+def record_email_bounce(email: str, kind: str, detail: str = "") -> int | None:
+    """Mark the account using ``email`` as undeliverable; its id, or None if no account.
+
+    A later, more certain verdict replaces an earlier one; "full" (a temporary
+    state) never replaces "invalid" or "blocked".
+    """
+    if kind not in BOUNCE_KINDS:
+        return None
+    address = str(email or "").strip().lower()
+    if not address:
+        return None
+    account = get_account_by_email(address)
+    if not account:
+        return None
+    if kind == "full" and account.get("email_bounce_kind") in {"invalid", "blocked"}:
+        return int(account["id"])
+    now = datetime.now(timezone.utc).isoformat()
+    with connection() as con:
+        con.execute("UPDATE accounts SET email_bounce_kind=?,email_bounce_at=?,email_bounce_detail=? WHERE id=?",
+                    (kind, now, str(detail or "")[:200], int(account["id"])))
+    return int(account["id"])
+
+
+def clear_email_bounce(account_id: int) -> None:
+    init_db()
+    with connection() as con:
+        con.execute("UPDATE accounts SET email_bounce_kind=NULL,email_bounce_at=NULL,email_bounce_detail=NULL "
+                    "WHERE id=?", (int(account_id),))
+
+
 def get_account_for_oauth_identity(provider: str, subject: str) -> dict | None:
     init_db()
     with connection() as con:
@@ -1746,7 +1787,8 @@ def consume_email_verification_token(token_hash: str) -> int | None:
         if not row:
             return None
         con.execute("UPDATE email_verification_tokens SET used_at=? WHERE id=?", (now, int(row["id"])))
-        con.execute("UPDATE accounts SET email_verified_at=? WHERE id=?", (now, int(row["account_id"])))
+        con.execute("UPDATE accounts SET email_verified_at=?,email_bounce_kind=NULL,email_bounce_at=NULL,"
+                    "email_bounce_detail=NULL WHERE id=?", (now, int(row["account_id"])))
         return int(row["account_id"])
 
 
@@ -1777,7 +1819,8 @@ def check_email_verification_code(account_id: int, code_hash: str) -> str:
             con.execute("UPDATE email_verification_tokens SET code_attempts=code_attempts+1 WHERE id=?", (int(row["id"]),))
             return "locked" if int(row["code_attempts"]) + 1 >= CODE_ATTEMPTS else "wrong"
         con.execute("UPDATE email_verification_tokens SET used_at=? WHERE id=?", (now, int(row["id"])))
-        con.execute("UPDATE accounts SET email_verified_at=? WHERE id=?", (now, int(account_id)))
+        con.execute("UPDATE accounts SET email_verified_at=?,email_bounce_kind=NULL,email_bounce_at=NULL,"
+                    "email_bounce_detail=NULL WHERE id=?", (now, int(account_id)))
         return "ok"
 
 
@@ -1842,7 +1885,8 @@ def consume_email_change_token(token_hash: str) -> tuple[int, str, str] | None:
         old = con.execute("SELECT email FROM accounts WHERE id=?", (int(row["account_id"]),)).fetchone()
         if taken or not old:
             return None
-        con.execute("UPDATE accounts SET email=?,email_verified_at=? WHERE id=?",
+        con.execute("UPDATE accounts SET email=?,email_verified_at=?,email_bounce_kind=NULL,email_bounce_at=NULL,"
+                    "email_bounce_detail=NULL WHERE id=?",
                     (row["new_email"], now, int(row["account_id"])))
         return int(row["account_id"]), str(old["email"]), str(row["new_email"])
 
@@ -1928,7 +1972,7 @@ def account_for_session(token_hash: str) -> dict | None:
                accounts.stripe_customer_id,accounts.stripe_subscription_id,accounts.subscription_status,
                accounts.subscription_period_end,accounts.subscription_cancelled_at,
                accounts.email_verified_at,accounts.password_login_enabled,
-               accounts.guardian_approval_status,
+               accounts.guardian_approval_status,accounts.email_bounce_kind,
                profiles.display_name AS display_name, profiles.handle AS handle
                FROM sessions JOIN accounts ON accounts.id=sessions.account_id
                LEFT JOIN profiles ON profiles.id=accounts.profile_id
@@ -2244,6 +2288,17 @@ def has_security_event_for(event_type: str, resource_id: str) -> bool:
     with connection() as con:
         return con.execute("SELECT 1 FROM security_events WHERE event_type=? AND resource_id=? LIMIT 1",
                            (event_type, str(resource_id))).fetchone() is not None
+
+
+def last_security_event_at(account_id: int, event_types: tuple[str, ...]) -> str | None:
+    """When an account last had one of these events (ISO time), or None."""
+    if not event_types:
+        return None
+    marks = ",".join("?" for _ in event_types)
+    with connection() as con:
+        row = con.execute(f"SELECT MAX(occurred_at) FROM security_events WHERE account_id=? AND event_type IN ({marks})",
+                          (int(account_id), *event_types)).fetchone()
+    return row[0] if row and row[0] else None
 
 
 def record_security_event(

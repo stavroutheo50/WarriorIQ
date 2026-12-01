@@ -112,6 +112,8 @@ from core.evidence_trust import accepted_model_event, report_evidence_trust
 from core.fight_stats import normalize_outcome, summarize_fight_events
 from core.coaching import POSE_DIMENSIONS, build_coaching, build_training_plan, coaching_gaps
 from core.coaching import MIN_EFFECT as COACHING_MIN_EFFECT
+from core.bounces import check_mailboxes as check_bounce_mailboxes
+from core.db import last_security_event_at, record_email_bounce
 from core.drills import (EXPERIENCE, STANCES, TRAINS_WITH, clean_setup, drill_progress, drill_steps, personalize)
 from core.guard import reconcile_report_guard
 from core.generalship import movement_comparison
@@ -174,6 +176,7 @@ from core import training_consent
 from app import admin_overview
 from app import weekly_email
 from app import first_video_email
+from app import comeback_email
 from core.scout import scout
 from core.share_pose import best_pose
 from app import site_backup
@@ -460,6 +463,17 @@ templates.env.globals["coaching_gaps"] = coaching_gaps
 templates.env.globals["fix_first"] = fix_first
 templates.env.globals["more_training"] = more_training
 templates.env.globals["personalize_drill"] = personalize
+
+
+def _sender_address() -> str:
+    """The address our mail comes from, for "add us to your contacts"."""
+    from email.utils import parseaddr
+
+    configured = os.getenv("WARRIORIQ_EMAIL_FROM", "").strip() or os.getenv("WARRIORIQ_SMTP_USERNAME", "").strip()
+    return parseaddr(configured)[1] or "noreply@warrioriq.eu"
+
+
+templates.env.globals["sender_address"] = _sender_address
 templates.env.globals["scout"] = scout
 templates.env.globals["did_well"] = did_well
 # Missing measurements, each reason once (core/metric_catalog.py).
@@ -2307,6 +2321,15 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
         # ignores an ended one; this keeps the stored row honest.
         clear_expired_plan_overrides()
         _last_saved_video_cleanup = now
+        # Bounce reports in noreply@ and support@ (core/bounces.py): read before
+        # the emails below, so none goes to an address just found undeliverable.
+        try:
+            found = check_bounce_mailboxes(record_email_bounce)
+            if found["bounces"]:
+                LOGGER.info("bounce_check mailboxes=%s bounces=%s recorded=%s",
+                            found["mailboxes"], found["bounces"], found["recorded"])
+        except Exception:                                               # noqa: BLE001
+            LOGGER.exception("bounce_check_failed")
         # A reminder to confirm the email address, once per unconfirmed account.
         try:
             _send_verification_reminders(datetime.now(timezone.utc))
@@ -2322,6 +2345,13 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
             _send_weekly_emails(datetime.now(timezone.utc))
         except Exception:                                               # noqa: BLE001
             LOGGER.exception("weekly_email_sweep_failed")
+        # The training notes that bring people back (app/comeback_email.py) and
+        # the second first-video note: after the weekly email, so they yield to it.
+        try:
+            _send_second_first_video_emails(datetime.now(timezone.utc))
+            _send_comeback_emails(datetime.now(timezone.utc))
+        except Exception:                                               # noqa: BLE001
+            LOGGER.exception("comeback_email_sweep_failed")
         # The daily database backup (app/site_backup.py): the host has no
         # shell, so no cron job can run tools/backup_runtime.py.
         try:
@@ -2338,6 +2368,13 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
             )
 
 
+def _undeliverable(account: dict) -> bool:
+    """An address mail is known not to reach (core/bounces.py): no optional email
+    goes to it - sending more would only hurt the site's standing with mail
+    providers. Codes and password resets the person asks for are still tried."""
+    return account.get("email_bounce_kind") in {"invalid", "blocked"}
+
+
 def _send_first_video_emails(now: datetime) -> int:
     """Email new accounts that agreed to product emails and have not chosen a video yet."""
     base = SETTINGS.public_base_url or "https://warrioriq.eu"
@@ -2347,7 +2384,7 @@ def _send_first_video_emails(now: datetime) -> int:
         if has_security_event_for(first_video_email.EVENT, marker):
             continue
         account = get_account(account_id) or {}
-        if (not account.get("email") or social.is_minor_account(account)
+        if (not account.get("email") or social.is_minor_account(account) or _undeliverable(account)
                 or (SETTINGS.require_email_verification and not account.get("email_verified_at"))):
             continue
         profile_id = int(account.get("profile_id") or 0)
@@ -2355,8 +2392,85 @@ def _send_first_video_emails(now: datetime) -> int:
             _job_account_id(job) == account_id for _, job in list_jobs())
         if uploaded:
             continue
-        delivered = send_transactional_email(account["email"], first_video_email.SUBJECT, first_video_email.body(base))
+        delivered = send_transactional_email(account["email"], first_video_email.SUBJECT, first_video_email.body(base),
+                                             optional=True)
         record_security_event(first_video_email.EVENT, account_id=account_id, resource_type="account",
+                              resource_id=marker, metadata={"email_delivery": "sent" if delivered else "unavailable"})
+        sent += int(bool(delivered))
+    return sent
+
+
+# Every optional email (owner, 2026-12-01: more of them, but never a flood):
+# the new ones below wait until three days after the last of these.
+OPTIONAL_EMAIL_EVENTS = (first_video_email.EVENT, first_video_email.SECOND_EVENT, weekly_email.EVENT,
+                         *comeback_email.EVENTS.values())
+
+
+def _recently_emailed(account_id: int, now: datetime) -> bool:
+    last = last_security_event_at(account_id, OPTIONAL_EMAIL_EVENTS)
+    if not last:
+        return False
+    try:
+        moment = datetime.fromisoformat(str(last))
+    except ValueError:
+        return False
+    moment = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    return now - moment < comeback_email.OPTIONAL_GAP
+
+
+def _send_second_first_video_emails(now: datetime) -> int:
+    """A week after sign-up, one more note to consenting accounts still without a video."""
+    base = SETTINGS.public_base_url or "https://warrioriq.eu"
+    sent = 0
+    for account_id in new_account_ids_between(*first_video_email.second_window(now)):
+        marker = str(account_id)
+        if has_security_event_for(first_video_email.SECOND_EVENT, marker) or _recently_emailed(account_id, now):
+            continue
+        account = get_account(account_id) or {}
+        if (not account.get("email") or social.is_minor_account(account) or _undeliverable(account)
+                or (SETTINGS.require_email_verification and not account.get("email_verified_at"))):
+            continue
+        profile_id = int(account.get("profile_id") or 0)
+        if (profile_id and list_fights(profile_id)) or any(_job_account_id(job) == account_id for _, job in list_jobs()):
+            continue
+        delivered = send_transactional_email(account["email"], first_video_email.SECOND_SUBJECT,
+                                             first_video_email.second_body(base), optional=True)
+        record_security_event(first_video_email.SECOND_EVENT, account_id=account_id, resource_type="account",
+                              resource_id=marker, metadata={"email_delivery": "sent" if delivered else "unavailable"})
+        sent += int(bool(delivered))
+    return sent
+
+
+def _send_comeback_emails(now: datetime) -> int:
+    """A week, then three weeks, after someone's last fight or session (app/comeback_email.py)."""
+    base = SETTINGS.public_base_url or "https://warrioriq.eu"
+    sent = 0
+    for account_id in weekly_email_account_ids():
+        account = get_account(account_id) or {}
+        if (not account.get("email") or _undeliverable(account)
+                or (SETTINGS.require_email_verification and not account.get("email_verified_at"))):
+            continue
+        profile_id = int(account.get("profile_id") or 0)
+        if not profile_id:
+            continue
+        fights = list_fights(profile_id)
+        if not fights:
+            continue
+        sessions = list_training_sessions(profile_id)
+        last = comeback_email.last_activity(fights, sessions)
+        step = comeback_email.step_due(last, now)
+        if step is None:
+            continue
+        marker = f"{account_id}:{step}:{last.date().isoformat()}"
+        if has_security_event_for(comeback_email.EVENTS[step], marker) or _recently_emailed(account_id, now):
+            continue
+        default_fighter = (get_profile(profile_id) or {}).get("default_fighter", "A")
+        records = [{"job_id": r["job_id"], "created_at": r.get("created_at"), "report": r["report"],
+                    "fighter": _camp_fighter(r["report"], default_fighter)}
+                   for r in reversed(_reports_for_profile(profile_id))]
+        message = comeback_email.build(records, step, base)
+        delivered = bool(message) and send_transactional_email(account["email"], *message, optional=True)
+        record_security_event(comeback_email.EVENTS[step], account_id=account_id, resource_type="account",
                               resource_id=marker, metadata={"email_delivery": "sent" if delivered else "unavailable"})
         sent += int(bool(delivered))
     return sent
@@ -2374,7 +2488,8 @@ def _send_weekly_emails(now: datetime) -> int:
         if has_security_event_for(weekly_email.EVENT, marker):
             continue
         account = get_account(account_id) or {}
-        if not account.get("email") or (SETTINGS.require_email_verification and not account.get("email_verified_at")):
+        if (not account.get("email") or _undeliverable(account)
+                or (SETTINGS.require_email_verification and not account.get("email_verified_at"))):
             continue
         profile_id = int(account.get("profile_id") or 0)
         if not profile_id:
@@ -2386,7 +2501,7 @@ def _send_weekly_emails(now: datetime) -> int:
         message = weekly_email.build(records, list_training_sessions(profile_id), now, base)
         # Recorded either way, so an account with nothing to say is not
         # re-read every hour of Monday.
-        delivered = bool(message) and send_transactional_email(account["email"], *message)
+        delivered = bool(message) and send_transactional_email(account["email"], *message, optional=True)
         record_security_event(weekly_email.EVENT, account_id=account_id, resource_type="account", resource_id=marker,
                               metadata={"email_delivery": "sent" if delivered else ("nothing" if not message else "unavailable")})
         sent += int(bool(delivered))
@@ -3983,7 +4098,7 @@ def _send_verification_reminders(now: datetime) -> int:
         if has_security_event_for(VERIFY_REMINDER_EVENT, str(account_id)):
             continue
         account = get_account(account_id) or {}
-        if not account.get("email") or account.get("email_verified_at"):
+        if not account.get("email") or account.get("email_verified_at") or _undeliverable(account):
             continue
         delivered = _send_verification_link(base, account, reminder=True)
         record_security_event(VERIFY_REMINDER_EVENT, account_id=account_id, resource_type="account",

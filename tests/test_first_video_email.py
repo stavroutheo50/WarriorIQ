@@ -31,7 +31,7 @@ def test_only_consenting_adults_one_to_three_days_in_without_a_video_once(monkey
                         if profile_id == has_fight["profile_id"] else [])
     monkeypatch.setattr(web, "list_jobs", lambda: [])
     sent = []
-    monkeypatch.setattr(web, "send_transactional_email", lambda to, subject, body: sent.append(to) or True)
+    monkeypatch.setattr(web, "send_transactional_email", lambda to, subject, body, **kw: sent.append(to) or True)
     web._send_first_video_emails(NOW)
     web._send_first_video_emails(NOW + timedelta(hours=1))                  # never twice
     assert due["email"] in sent and sent.count(due["email"]) == 1

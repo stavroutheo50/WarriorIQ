@@ -43,3 +43,34 @@ def body(base_url: str) -> str:
         "You get this because you agreed to product emails from WarriorIQ. "
         f"Turn them off in Settings: {base}/settings/privacy",
     ])
+
+
+# A second, shorter note a week after sign-up for anyone still without a video
+# (owner, 2026-12-01: more emails that bring people back). Same consent and
+# once per account.
+SECOND_EVENT = "first_video_nudge_2_sent"
+SECOND_AFTER = timedelta(days=6)
+SECOND_UNTIL = timedelta(days=8)
+SECOND_SUBJECT = "Your first analysis takes one round"
+
+
+def second_window(now: datetime) -> tuple[str, str]:
+    return (now - SECOND_UNTIL).isoformat(), (now - SECOND_AFTER).isoformat()
+
+
+def second_body(base_url: str) -> str:
+    base = base_url.rstrip("/")
+    return "\n".join([
+        "Your WarriorIQ account is ready, and your first analysis is one round of video away.",
+        "",
+        "Film one round of sparring at your next session - phone sideways, side-on, both fighters "
+        "head to feet - and upload it. WarriorIQ follows both fighters and gives you a training plan "
+        "made from what it saw.",
+        "",
+        f"{base}/analyze",
+        "",
+        "Training on your own? 30 seconds of shadowboxing or bag work works too: choose Solo session.",
+        "",
+        "You get this because you agreed to product emails from WarriorIQ. "
+        f"Turn them off in Settings: {base}/settings/privacy",
+    ])
