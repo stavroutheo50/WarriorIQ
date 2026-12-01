@@ -122,7 +122,7 @@ def deliver_email(recipient: str, subject: str, body: str, *, optional: bool = F
     message["Reply-To"] = f"WarriorIQ support <{support}>"
     base = (getattr(SETTINGS, "public_base_url", "") or "https://warrioriq.eu").rstrip("/")
     if optional:
-        message["List-Unsubscribe"] = f"<{base}/settings/privacy>, <mailto:{support}?subject=unsubscribe>"
+        message["List-Unsubscribe"] = f"<{base}/settings/privacy#emails>, <mailto:{support}?subject=unsubscribe>"
     message.set_content(body)
     # The branded HTML version of the same text (core/email_html.py); mail apps
     # that show only text keep the plain body above.

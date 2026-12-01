@@ -156,7 +156,7 @@ def render_email_html(subject: str, body: str, base_url: str = "", support: str 
 </td></tr>
 <tr><td style="padding:18px 28px 26px;border-top:1px solid #e6e9ef;font-size:12px;line-height:1.7;color:{MUTED}">
 Questions? Just reply to this email, or write to <a href="mailto:{support_html}" style="color:{MUTED}">{support_html}</a>.<br>
-{note}<a href="{html.escape(base, quote=True)}/settings/privacy" style="color:{MUTED}">Manage your emails</a> &middot; <a href="{html.escape(base, quote=True)}" style="color:{MUTED}">{site}</a><br>
+{note}<a href="{html.escape(base, quote=True)}/settings/privacy#emails" style="color:{MUTED}">Manage your emails</a> &middot; <a href="{html.escape(base, quote=True)}" style="color:{MUTED}">{site}</a><br>
 WarriorIQ &middot; fight video analysis for combat sports
 </td></tr>
 </table>

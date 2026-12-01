@@ -57,7 +57,7 @@ def test_settings_switch_and_the_sender_respects_it(monkeypatch):
     account = db.create_account(f"week-{uuid.uuid4().hex[:10]}@example.test", "x")
     client = BrowserClient(web.app)
     client.cookies.set(web.SESSION_COOKIE, issue_session(account["id"]))
-    assert "Send me my week every Monday" in client.get("/settings/privacy").text
+    assert "Send me my week every Monday" in client.get("/settings/privacy").text  # under "Training emails"
     assert int(account["id"]) in db.weekly_email_account_ids()             # on by default
     client.post("/settings/weekly-email", data={}, follow_redirects=False)
     assert int(account["id"]) not in db.weekly_email_account_ids()
