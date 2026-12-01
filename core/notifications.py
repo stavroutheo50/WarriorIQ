@@ -82,8 +82,23 @@ def _explain(exc: Exception, host: str, port: int) -> str:
     return f"{type(exc).__name__}: {str(exc)[:200]}"
 
 
-def deliver_email(recipient: str, subject: str, body: str) -> None:
-    """Send one message, or raise EmailNotSent saying exactly why not."""
+def support_address() -> str:
+    """Where replies go (WARRIORIQ_SUPPORT_EMAIL; support@ on the sending domain)."""
+    configured = os.getenv("WARRIORIQ_SUPPORT_EMAIL", "").strip()
+    if configured:
+        return configured
+    sender = _from_header(os.getenv("WARRIORIQ_EMAIL_FROM", "").strip(),
+                          os.getenv("WARRIORIQ_SMTP_USERNAME", "").strip())
+    return f"support@{_domain_of(sender)}"
+
+
+def deliver_email(recipient: str, subject: str, body: str, *, optional: bool = False) -> None:
+    """Send one message, or raise EmailNotSent saying exactly why not.
+
+    ``optional`` marks an email the person can turn off (training notes,
+    product emails): it carries a List-Unsubscribe header, which Gmail and
+    Outlook show as an unsubscribe button and expect from regular senders.
+    """
     problem = email_settings_problem()
     if problem:
         raise EmailNotSent(problem)
@@ -102,10 +117,17 @@ def deliver_email(recipient: str, subject: str, body: str) -> None:
     # only (owner, 2026-11-16); missing headers are one cause it rules out.
     message["Date"] = formatdate(usegmt=True)
     message["Message-ID"] = make_msgid(domain=_domain_of(sender))
+    # Replies reach a person, not the no-reply mailbox (owner, 2026-12-01).
+    support = support_address()
+    message["Reply-To"] = f"WarriorIQ support <{support}>"
+    base = (getattr(SETTINGS, "public_base_url", "") or "https://warrioriq.eu").rstrip("/")
+    if optional:
+        message["List-Unsubscribe"] = f"<{base}/settings/privacy>, <mailto:{support}?subject=unsubscribe>"
     message.set_content(body)
     # The branded HTML version of the same text (core/email_html.py); mail apps
     # that show only text keep the plain body above.
-    message.add_alternative(render_email_html(subject, body, getattr(SETTINGS, "public_base_url", "")), subtype="html")
+    message.add_alternative(render_email_html(subject, body, getattr(SETTINGS, "public_base_url", ""), support),
+                            subtype="html")
     context = ssl.create_default_context()
     try:
         # Port 465 speaks TLS from the first byte; 587 (and 25) start plain and
@@ -121,18 +143,36 @@ def deliver_email(recipient: str, subject: str, body: str) -> None:
             if username:
                 client.login(username, password)
             client.send_message(message)
+    except smtplib.SMTPRecipientsRefused as exc:
+        # Refused while sending: record why on the account (core/bounces.py),
+        # so the website can tell the person their address looks wrong.
+        _record_refusal(recipient, exc)
+        raise EmailNotSent(_explain(exc, host, port)) from exc
     except Exception as exc:                                        # noqa: BLE001
         raise EmailNotSent(_explain(exc, host, port)) from exc
 
 
-def send_transactional_email(recipient: str, subject: str, body: str) -> bool:
+def _record_refusal(recipient: str, exc: smtplib.SMTPRecipientsRefused) -> None:
+    from core.bounces import classify
+    from core.db import record_email_bounce
+
+    for code, reason in (exc.recipients or {}).values():
+        text = reason.decode("utf-8", "replace") if isinstance(reason, bytes) else str(reason)
+        kind = classify(None, text, smtp_code=int(code))
+        if kind:
+            account_id = record_email_bounce(recipient, kind, f"{code} {text}"[:200])
+            if account_id is not None:
+                LOGGER.info("email_refused account_id=%s kind=%s", account_id, kind)
+
+
+def send_transactional_email(recipient: str, subject: str, body: str, *, optional: bool = False) -> bool:
     """Send through configured SMTP without persisting secret one-time links.
 
     False when the message was not delivered, and the reason is logged: a
     password reset that silently never arrives is what this used to do.
     """
     try:
-        deliver_email(recipient, subject, body)
+        deliver_email(recipient, subject, body, optional=optional)
     except EmailNotSent as reason:
         LOGGER.error("email_not_sent subject=%r reason=%s", subject[:80], reason)
         return False
