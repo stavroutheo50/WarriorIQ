@@ -204,3 +204,7 @@ picture { display: contents; }
 .drill-set-for li { position: relative; padding-left: 26px; color: var(--wiq-text); font-size: 15px; line-height: 1.45; }
 .drill-set-for li::before { content: "\2713"; position: absolute; left: 0; top: 0; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
   font-size: 12px; font-weight: 800; color: var(--wiq-ink-on-bright); background: var(--wiq-success); }
+
+/* On a laptop (2026-12-01): the level ladder stretched to 1300px - three huge
+   strips. It keeps the size it has on a phone or tablet. */
+.drill-ladder { max-width: 460px; }
