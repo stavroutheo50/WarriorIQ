@@ -270,6 +270,37 @@ document.addEventListener("DOMContentLoaded", function () {
 </section>
 {% endif %}
 </div>
+{#- The rest of the fight's training, after "Fix this first" (2026-12-01): the
+    fight usually finds more than one thing (core.report.more_training). Each
+    in the same compact form as Fight Camp's missions. -#}
+{% set more = more_training(report, ff_focus if ff_focus in ['A', 'B'] else 'A', training_items=report_access.get('training_items')) %}
+{% if more %}
+<section class="card more-training" id="more-training" aria-labelledby="moreTrainingTitle">
+  <div class="eyebrow">Your training from this fight</div>
+  <h2 id="moreTrainingTitle">{{ more|length }} more thing{{ '' if more|length == 1 else 's' }} to work on</h2>
+  <p class="muted">After "Fix this first", these are what this fight showed. Each has its own drill, set for you.</p>
+  <ol class="more-training-list">
+  {% for item in more %}{% set md = personalize_drill(item.drill, fighter_setup|default({}, true), (drill_progress|default({}, true)).get(item.drill.metric)) %}
+    <li class="more-training-item">
+      <div class="more-training-head"><span class="more-training-number" aria-hidden="true">{{ loop.index + 1 }}</span><div><h3>{{ item.title }}</h3><strong class="more-training-drill">{{ md.name }}</strong></div></div>
+      {% if md.level %}<ol class="drill-ladder" aria-label="Level: {{ md.level }}">{% for step in ['Foundation', 'Build', 'Sharpen'] %}<li class="{% if step == md.level %}is-here{% elif loop.index0 < ['Foundation', 'Build', 'Sharpen'].index(md.level) %}is-done{% endif %}"{% if step == md.level %} aria-current="step"{% endif %}>{{ step }}</li>{% endfor %}</ol>{% endif %}
+      <div class="drill-do"><span>Do this</span><p>{{ md.prescription }}</p></div>
+      <div class="more-training-actions">{% if item.moment_seconds is not none %}<a class="btn secondary" href="/replay/{{ job_id }}?t={{ '%.2f'|format([item.moment_seconds - 1, 0]|max) }}">Watch it at {{ item.moment_clock }}</a>{% endif %}</div>
+      <details class="drill-how"><summary>Why, and how to do it</summary>
+        <p class="fix-first-detail">{{ item.detail }}</p>
+        {% set set_for = ([md.level_why] if md.level_why else []) + (md.notes or []) %}
+        {% if set_for %}<div class="drill-set-for"><span>Set for you</span><ul>{% for line in set_for %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
+        {% if md.goal %}<p class="drill-goal">Goal: {{ md.goal }}</p>{% endif %}
+        {% if md.how and md.how.steps %}<ol class="drill-steps">{% for step in md.how.steps %}<li><b>{{ step.label }}</b><span>{{ step.text }}</span></li>{% endfor %}</ol>
+        <p class="drill-note"><b>{% if md.how.stance_label %}You fight {{ md.how.stance_label|lower }}{% else %}Orthodox or southpaw{% endif %}</b> {{ md.how.stance }}</p>
+        {% if md.how.solo %}<p class="drill-note">{{ md.how.solo }}</p>{% endif %}{% endif %}
+      </details>
+    </li>
+  {% endfor %}
+  </ol>
+  <p class="more-training-camp"><a class="btn" href="/camp#missions">Train these in Fight Camp</a></p>
+</section>
+{% endif %}
 {% endif %}
 {% endset %}
 {% if not lead_with_numbers %}{{ fix_html }}{% endif %}

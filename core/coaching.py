@@ -157,6 +157,15 @@ def _share(numbers: dict, key: str) -> float | None:
     return float(value) / seen if seen > 0 and isinstance(value, (int, float)) else None
 
 
+def _late(times: list[float], numbers: dict) -> list[float]:
+    """The moments from the last 40% of the fight (by the timeline's own end)."""
+    points = ((numbers.get("series") or {}).get("points") or [])
+    end = max((float(p.get("t") or 0.0) for p in points if isinstance(p, dict)), default=0.0)
+    if end <= 0:
+        return []
+    return [t for t in times if t >= 0.6 * end]
+
+
 def _beside(value: float | None, unit: str = "%") -> str:
     if value is None:
         return ""
@@ -199,7 +208,9 @@ def _movement_findings(own: dict, opponent: dict | None, skip: set[str]) -> list
             "detail": (f"Your movement dropped {abs(pace):.0f}% from the first part of the fight to the last"
                        f"{_beside(float(their_pace) if isinstance(their_pace, (int, float)) else None, 'pct')}. "
                        "Rounds are often won in their last minute."),
-            "drill": "Pace rounds", "times": [t for t in low("footwork_body_lengths_per_second")][-2:],
+            # The slow moments from the last part of the fight: that is where a fading
+            # pace shows, not a slow moment in the first minute.
+            "drill": "Pace rounds", "times": _late(low("footwork_body_lengths_per_second"), numbers),
             "goal": "Your movement no more than 20% down from start to finish in your next fight.",
             "severity": abs(float(pace)) / abs(PACE_FADE_LINE),
         })

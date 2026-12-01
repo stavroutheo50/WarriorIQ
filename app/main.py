@@ -163,7 +163,7 @@ from core.report import (
     build_preliminary_scorecard, identity_failure, identity_verdict, kick_minimum_check, observed_summary,
     ESTIMATE_NOTE, STRIKE_COUNTS_PRECISION_VALIDATED, STRIKE_COUNTS_PUBLISHED, published_families,
     strike_numbers_shown,
-    coaching_moments, did_well, fix_first, not_a_fight, not_a_fight_reason, refresh_identity_integrity, share_card,
+    coaching_moments, did_well, fix_first, more_training, not_a_fight, not_a_fight_reason, refresh_identity_integrity, share_card,
     unattributed_kick_total, withhold_for_sideways,
 )
 from core.retention import (
@@ -458,6 +458,7 @@ templates.env.globals["movement_comparison"] = movement_comparison
 templates.env.globals["coaching_gaps"] = coaching_gaps
 # The report's top card: the one fault, its moment and its drill (core/report.py).
 templates.env.globals["fix_first"] = fix_first
+templates.env.globals["more_training"] = more_training
 templates.env.globals["personalize_drill"] = personalize
 templates.env.globals["scout"] = scout
 templates.env.globals["did_well"] = did_well
