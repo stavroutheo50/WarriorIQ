@@ -71,7 +71,9 @@ def admin_page(request: Request, q: str = ""):
             "server_checks": m.site_backup.server_checks(),
             # How mail is sent and every account email tried, and one person's
             # whole picture for a support question (app/admin_overview.py).
-            "email": {"setup": m.admin_overview.email_setup(), "log": m.admin_overview.email_log()},
+            "email": {"setup": m.admin_overview.email_setup(), "log": m.admin_overview.email_log(),
+                      # Email health (2026-12-01): sends by kind, bounces, the mailbox check.
+                      "health": m.admin_overview.email_health(), "bounce_check": dict(m._last_bounce_check)},
             "people": m.admin_overview.person(q[:200]) if q.strip() else [],
             "leftovers": m.site_backup.leftover_copies(),
             # The QA pass's test fighters still on the admin's own roster (app/qa_fighters.py).

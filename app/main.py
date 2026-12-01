@@ -2325,6 +2325,8 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
         # the emails below, so none goes to an address just found undeliverable.
         try:
             found = check_bounce_mailboxes(record_email_bounce)
+            # For the admin page's Email health (app/admin_overview.py).
+            _last_bounce_check.update(found, at=datetime.now(timezone.utc).isoformat())
             if found["bounces"]:
                 LOGGER.info("bounce_check mailboxes=%s bounces=%s recorded=%s",
                             found["mailboxes"], found["bounces"], found["recorded"])
@@ -2366,6 +2368,10 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
                 resource_id=backup.get("name", ""), metadata={"scheduled": True, **{
                     key: backup[key] for key in ("bytes", "error", "removed") if key in backup}},
             )
+
+
+# The last time the bounce mailboxes were read, and what was found (admin page).
+_last_bounce_check: dict = {}
 
 
 def _undeliverable(account: dict) -> bool:

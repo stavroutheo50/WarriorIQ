@@ -162,6 +162,31 @@
   </tbody></table></div>
 </section>
 
+{#- Email health (owner, 2026-12-01): are the emails going out, which kinds,
+    and which addresses mail does not reach (core/bounces.py). -#}
+{% set h = email.health %}
+<section class="card admin-section" id="adminEmailHealth" aria-labelledby="adminEmailHealthTitle">
+  <div class="eyebrow">Email health</div><h2 id="adminEmailHealthTitle">Are the emails getting through?</h2>
+  <dl class="admin-facts">
+    <div><dt>Accepted this week</dt><dd>{% if h.delivery_week is not none %}{{ h.delivery_week }}% of {{ h.attempts_week }}{% else %}none sent{% endif %}</dd></div>
+    <div><dt>Sent, last 30 days</dt><dd>{{ h.totals.month_sent }}{% if h.totals.month_failed %} · <strong>{{ h.totals.month_failed }} failed</strong>{% endif %}</dd></div>
+    <div><dt>Addresses mail does not reach</dt><dd>{{ (h.bounces.values()|sum) }}{% if h.bounced_share is not none %} of {{ h.accounts_with_email }} ({{ h.bounced_share }}% wrong or blocked){% endif %}</dd></div>
+    <div><dt>Bounce mailboxes last read</dt><dd>{% if email.bounce_check.at %}{{ email.bounce_check.at[:16]|replace('T', ' ') }} UTC · {{ email.bounce_check.mailboxes }} mailbox{{ '' if email.bounce_check.mailboxes == 1 else 'es' }}, {{ email.bounce_check.bounces }} bounce{{ '' if email.bounce_check.bounces == 1 else 's' }}{% else %}not since the site last started{% endif %}</dd></div>
+  </dl>
+  {% for warning in h.warnings %}<p class="notice bad-notice">{{ warning }}</p>{% endfor %}
+  <h3>By kind</h3>
+  <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Email</th><th>Type</th><th>Last 7 days</th><th>Last 30 days</th></tr></thead><tbody>
+    {% for line in h.kinds %}<tr><td>{{ line.label }}</td><td>{{ 'optional' if line.optional else 'asked for' }}</td><td>{{ line.week_sent }} sent{% if line.week_failed %}, <strong>{{ line.week_failed }} failed</strong>{% endif %}</td><td>{{ line.month_sent }} sent{% if line.month_failed %}, <strong>{{ line.month_failed }} failed</strong>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No emails in the last 30 days.</td></tr>{% endfor %}
+  </tbody></table></div>
+  <h3>Addresses that bounce</h3>
+  <ul class="list-clean small">{% for label, count in h.bounces.items() %}<li><strong>{{ label }}</strong>: {{ count }}</li>{% endfor %}</ul>
+  {% if h.recent_bounces %}<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>When (UTC)</th><th>Address</th><th>Why</th><th>What the server said</th></tr></thead><tbody>
+    {% for b in h.recent_bounces %}<tr><td>{{ b.at[:16]|replace('T', ' ') }}</td><td>{{ b.email }}</td><td>{{ b.kind }}</td><td class="small">{{ b.detail }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="small muted">These people see a message on the website asking them to check or change their address. Optional emails skip them until they do.</p>{% endif %}
+</section>
+
 <section class="card admin-section" id="adminEmail" aria-labelledby="adminEmailTitle">
   <div class="eyebrow">Email</div><h2 id="adminEmailTitle">Account emails and how they are sent</h2>
   <p class="muted">Password resets, email confirmations, guardian approvals and invitations. "Sent" means the mail server accepted it; whether the inbox then shows it, or files it as Junk, WarriorIQ cannot see.</p>
