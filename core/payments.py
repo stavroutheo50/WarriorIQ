@@ -62,7 +62,11 @@ PLANS = {
         "description": "The complete WarriorIQ experience for active competitors.",
         "limit_label": "10 analyses every day",
         "report_label": "Complete report",
-        "feature_spec": [DAILY, "Complete performance analysis", "Full coach report and training plan",
+        "feature_spec": [DAILY, "Complete performance analysis",
+                         # What the training became (2026-11-30): made from every measured
+                         # mistake, set for the fighter, with their own drills beside it.
+                         "A training plan from every fight, set for your stance, level and equipment",
+                         "Fight Camp: missions, points and every number, fight by fight",
                          ("illegal_moves", "Full evidence replay and legality review", "Full skeleton replay"),
                          ("strike_counts", "Fight comparisons and corrections", "Fight comparisons")],
         "daily_limit": 10,
@@ -131,6 +135,7 @@ PLANS = {
         "report_label": "Complete report",
         "feature_spec": ["Up to 5 fighters on the roster", DAILY,
                          "Complete report for every fighter", "Squad view and per-fighter trends",
+                         "A training plan for each fighter, with your own drills on their reports",
                          ("illegal_moves", "Full evidence replay and legality review", "Full skeleton replay")],
         "daily_limit": 10,
         "monthly_limit": None,

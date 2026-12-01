@@ -187,10 +187,14 @@
 
 <section class="report-levels">
   <div class="section-intro"><div class="eyebrow">What changes between reports?</div><h2>More detail when the work gets serious.</h2><p>The tracking and analysis pipeline stays evidence-first on every plan. The report depth changes.</p></div>
-  <div class="grid3">
-    <div class="card"><span class="report-dot compact"></span><h3>Compact</h3><p class="muted">Essential performance numbers{% if features.key_moments.on %}, three key moments,{% endif %} and one clear coaching priority.</p></div>
-    <div class="card"><span class="report-dot expanded"></span><h3>Expanded</h3><p class="muted">Core performance{% if features.scoring.on %}, estimated scorecard{% endif %}, coaching highlights, and a short training plan.</p></div>
-    <div class="card"><span class="report-dot full"></span><h3>Complete</h3><p class="muted">Every supported metric, full coaching, training, evidence, ruleset, correction, and integrity view.</p></div>
+  {#- Only the levels a plan on this page gives, each with the plans that give
+      it: "Expanded" was described here after the last plan with it was retired
+      (2026-12-01). -#}
+  {% set tier_plans = {} %}{% for key, plan in plans.items() %}{% set _ = tier_plans.setdefault(plan.report_tier, []).append(plan.label) %}{% endfor %}
+  <div class="{{ 'grid3' if tier_plans|length > 2 else 'grid' }}">
+    {% if tier_plans.compact %}<div class="card"><span class="report-dot compact"></span><h3>Compact</h3><p class="muted">Essential performance numbers{% if features.key_moments.on %}, three key moments,{% endif %} and one clear coaching priority.</p><p class="small"><strong>{{ tier_plans.compact|join(', ') }}</strong></p></div>{% endif %}
+    {% if tier_plans.expanded %}<div class="card"><span class="report-dot expanded"></span><h3>Expanded</h3><p class="muted">Core performance{% if features.scoring.on %}, estimated scorecard{% endif %}, coaching highlights, and a short training plan.</p><p class="small"><strong>{{ tier_plans.expanded|join(', ') }}</strong></p></div>{% endif %}
+    {% if tier_plans.full %}<div class="card"><span class="report-dot full"></span><h3>Complete</h3><p class="muted">Every supported metric, full coaching and a training plan made for the fighter from every fight, with evidence, ruleset, correction and integrity views.</p><p class="small"><strong>{{ tier_plans.full|join(', ') }}</strong></p></div>{% endif %}
   </div>
 </section>
 
