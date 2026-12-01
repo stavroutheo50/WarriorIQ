@@ -199,3 +199,30 @@ def test_emails_look_like_a_company_wrote_them():
     assert 'display:none;max-height:0' in page and "It has been a week." in page
     # The opt-out sentence sits in the footer, not as the message's last paragraph.
     assert page.index("You get training emails") > page.index("The WarriorIQ team")
+
+
+def test_the_admin_page_shows_email_health():
+    from app import admin_overview
+    from core.config import SETTINGS
+
+    account, client = _account()
+    db.record_security_event(comeback_email.EVENTS["7"], account_id=account["id"], resource_type="account",
+                             resource_id=f"{account['id']}:7:health", metadata={"email_delivery": "sent"})
+    db.record_security_event("weekly_email_sent", account_id=account["id"], resource_type="account",
+                             resource_id=f"{account['id']}:health", metadata={"email_delivery": "unavailable"})
+    db.record_email_bounce(account["email"], "invalid", "550 5.1.1 user unknown")
+    health = admin_overview.email_health()
+    kinds = {line["label"]: line for line in health["kinds"]}
+    assert kinds["Training plan waiting (1 week)"]["week_sent"] >= 1
+    assert kinds["Training plan waiting (1 week)"]["optional"] is True
+    assert kinds["Weekly progress email"]["week_failed"] >= 1
+    assert health["bounces"]["Wrong address (no such mailbox)"] >= 1
+    assert any(b["account_id"] == account["id"] for b in health["recent_bounces"])
+    previous = SETTINGS.admin_emails
+    object.__setattr__(SETTINGS, "admin_emails", (account["email"].lower(),))
+    try:
+        page = client.get("/admin").text
+    finally:
+        object.__setattr__(SETTINGS, "admin_emails", previous)
+    assert 'id="adminEmailHealth"' in page and "Are the emails getting through?" in page
+    assert "550 5.1.1 user unknown" in page

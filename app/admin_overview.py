@@ -229,7 +229,15 @@ EMAIL_EVENTS = {
     "analysis_failed_emailed": "Analysis could not finish",
     "weekly_email_sent": "Weekly progress email",
     "first_video_nudge_sent": "First-video tips",
+    "first_video_nudge_2_sent": "First-video reminder (week 1)",
+    "comeback_7_sent": "Training plan waiting (1 week)",
+    "comeback_21_sent": "Training plan waiting (3 weeks)",
 }
+# Emails a person can turn off; the rest are about something they asked for.
+OPTIONAL_EVENTS = frozenset({"weekly_email_sent", "first_video_nudge_sent", "first_video_nudge_2_sent",
+                             "comeback_7_sent", "comeback_21_sent"})
+BOUNCE_LABELS = {"invalid": "Wrong address (no such mailbox)", "blocked": "Blocked or sent to spam",
+                 "full": "Mailbox full"}
 # Sent to someone other than the account the event belongs to.
 _OTHER_RECIPIENT = {"guardian_approval_requested": "the guardian named at sign-up",
                     "coach_invite_created": "the person invited", "gym_invite_created": "the person invited"}
@@ -316,6 +324,76 @@ def email_log(limit: int = 60, now: datetime | None = None) -> dict:
         line = providers.setdefault(_domain(row["email"]), {"sent": 0, "not_sent": 0})
         line["sent" if _was_sent(json.loads(row["metadata_json"] or "{}")) else "not_sent"] += 1
     return {"recent": recent, "providers": dict(sorted(providers.items(), key=lambda kv: -sum(kv[1].values())))}
+
+
+# --- Email health (owner, 2026-12-01) ------------------------------------------
+# Whether the emails are going out, which kinds, and which addresses mail does
+# not reach (core/bounces.py). Counts from what the site recorded; whether an
+# accepted email then reached the inbox or Junk the site cannot see, except
+# through the bounces that come back.
+
+def email_health(now: datetime | None = None, recent_bounces: int = 12) -> dict:
+    import json
+
+    init_db()
+    now = now or datetime.now(timezone.utc)
+    kinds = tuple(EMAIL_EVENTS)
+    marks = ",".join("?" * len(kinds))
+    with connection() as con:
+        rows = con.execute(
+            f"SELECT event_type, occurred_at, metadata_json FROM security_events "
+            f"WHERE event_type IN ({marks}) AND occurred_at >= ?",
+            (*kinds, _iso(now - timedelta(days=30)))).fetchall()
+        bounce_counts = {row[0]: row[1] for row in con.execute(
+            "SELECT email_bounce_kind, COUNT(*) FROM accounts WHERE email_bounce_kind IS NOT NULL "
+            "GROUP BY email_bounce_kind").fetchall()}
+        with_email = con.execute(
+            "SELECT COUNT(*) FROM accounts WHERE email IS NOT NULL AND email<>'' AND account_status='active'"
+        ).fetchone()[0]
+        latest = con.execute(
+            "SELECT id, email, email_bounce_kind, email_bounce_at, email_bounce_detail FROM accounts "
+            "WHERE email_bounce_kind IS NOT NULL ORDER BY email_bounce_at DESC LIMIT ?",
+            (max(1, int(recent_bounces)),)).fetchall()
+    week_start = _iso(now - timedelta(days=7))
+    by_kind: dict[str, dict] = {}
+    totals = {"week_sent": 0, "week_failed": 0, "month_sent": 0, "month_failed": 0}
+    for row in rows:
+        sent = _was_sent(json.loads(row["metadata_json"] or "{}"))
+        if not sent and json.loads(row["metadata_json"] or "{}").get("email_delivery") == "nothing":
+            continue                      # a weekly note with nothing to say was not an attempt
+        line = by_kind.setdefault(row["event_type"], {"label": EMAIL_EVENTS[row["event_type"]],
+                                                      "optional": row["event_type"] in OPTIONAL_EVENTS,
+                                                      "week_sent": 0, "week_failed": 0,
+                                                      "month_sent": 0, "month_failed": 0})
+        for period in (("week",) if row["occurred_at"] >= week_start else ()) + ("month",):
+            key = f"{period}_{'sent' if sent else 'failed'}"
+            line[key] += 1
+            totals[key] += 1
+    attempts = totals["week_sent"] + totals["week_failed"]
+    delivery = round(100 * totals["week_sent"] / attempts) if attempts else None
+    bounced = sum(bounce_counts.get(kind, 0) for kind in ("invalid", "blocked"))
+    bounce_share = round(100 * bounced / with_email, 1) if with_email else None
+    warnings = []
+    if delivery is not None and attempts >= 10 and delivery < 90:
+        warnings.append(f"Only {delivery}% of this week's emails were accepted by the mail server. "
+                        "Check the email settings below and the website log.")
+    if bounce_share is not None and with_email >= 20 and bounce_share >= 5:
+        warnings.append(f"{bounce_share}% of accounts have an address mail does not reach. Above about 5%, "
+                        "Gmail and Outlook start treating a sender as careless; check sign-up for typos.")
+    if bounce_counts.get("blocked", 0) >= 3:
+        warnings.append(f"{bounce_counts['blocked']} addresses refuse our mail as blocked or spam. In cPanel, "
+                        "Email Deliverability should show SPF, DKIM (and ideally DMARC) as valid.")
+    return {
+        "kinds": sorted(by_kind.values(), key=lambda line: (line["optional"], -line["month_sent"])),
+        "totals": totals, "delivery_week": delivery, "attempts_week": attempts,
+        "bounces": {BOUNCE_LABELS[kind]: bounce_counts.get(kind, 0) for kind in BOUNCE_LABELS},
+        "bounced_share": bounce_share, "accounts_with_email": with_email,
+        "recent_bounces": [{"account_id": row["id"], "email": row["email"],
+                            "kind": BOUNCE_LABELS.get(row["email_bounce_kind"], row["email_bounce_kind"]),
+                            "at": row["email_bounce_at"] or "", "detail": row["email_bounce_detail"] or ""}
+                           for row in latest],
+        "warnings": warnings,
+    }
 
 
 # --- One person, for support (owner, 2026-11-16) -------------------------------
