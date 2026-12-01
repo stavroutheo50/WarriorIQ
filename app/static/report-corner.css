@@ -61,3 +61,16 @@ body main .result-hero h1.result-title { display: inline; margin: 0 0 0 10px !im
 .coach-drill + .coach-drill { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--wiq-line-soft); }
 .coach-drill strong { display: block; margin: 4px 0; font-size: 17px; }
 .coach-drill p { margin: 0; white-space: pre-line; color: var(--glass-text-soft); }
+
+/* The rest of the fight's training, after "Fix this first" (2026-12-01). */
+.more-training-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 14px; }
+.more-training-item { padding: 16px; border-radius: 16px; border: 1px solid var(--wiq-line-soft); background: var(--wiq-field-bg); }
+.more-training-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.more-training-head h3 { margin: 0; font-size: 17px; }
+.more-training-number { flex: 0 0 auto; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+  background: var(--wiq-a); color: var(--wiq-ink-on-bright); font-weight: 800; }
+.more-training-drill { display: block; margin-top: 2px; color: var(--glass-text-soft); font-size: 15px; font-weight: 700; }
+.more-training-actions { margin: 0 0 4px; }
+.more-training-actions:empty { display: none; }
+.more-training .drill-how .drill-steps span { display: block; color: var(--glass-text-soft); font-size: 15px; }
+.more-training-camp { margin: 18px 0 0; }

@@ -1866,6 +1866,52 @@ def fix_first(report: dict, fighter: str, *, training_items: int | None = None) 
     return card
 
 
+def more_training(report: dict, fighter: str, *, training_items: int | None = None) -> list[dict]:
+    """The rest of the fight's training, after "Fix this first" (2026-12-01).
+
+    The report showed one drill; the fight often finds three or four things to
+    train (core.coaching._movement_findings). One card per finding after the
+    first: what was found, the first moment it was seen, and its drill. Built
+    only from the report's own coaching; the plan's allowance (core/payments.py
+    training_items) still limits how many drills the page shows, counting the
+    one "Fix this first" already shows.
+    """
+    if training_items == 0 or not (report.get("integrity") or {}).get("identity_evidence_trusted", True):
+        return []
+    coaching = (report.get("coaching") or {}).get(fighter) or {}
+    improvements = [item for item in coaching.get("improvements") or [] if isinstance(item, dict)]
+    drills = [d for d in coaching.get("drills") or [] if isinstance(d, dict)]
+    sport = (report.get("scorecard") or {}).get("sport")
+    cards = []
+    for item in improvements[1:]:
+        drill = next((d for d in drills if item.get("metric") and d.get("metric") == item.get("metric")), None) \
+            or next((d for d in drills if d.get("why") and d.get("why") == item.get("detail")), None)
+        if drill is None:
+            continue
+        times = sorted(float(t) for t in item.get("evidence_times") or [] if isinstance(t, (int, float)))
+        plan = next((row for row in (report.get("training_plan") or {}).get(fighter) or []
+                     if isinstance(row, dict) and str(row.get("work") or "").endswith(str(drill.get("prescription")))),
+                    None)
+        cards.append({
+            "title": str(item.get("title") or "").removeprefix("Work on: "),
+            "detail": str(item.get("detail") or ""),
+            "moment_seconds": times[0] if times else None,
+            "moment_clock": _clock(times[0]) if times else None,
+            "drill": {
+                "name": str(drill.get("name") or "").split(" · ", 1)[-1],
+                "prescription": str(drill.get("prescription") or ""),
+                "goal": str((plan or {}).get("goal") or drill.get("goal") or ""),
+                "level": drill.get("level"),
+                "level_why": drill.get("level_why"),
+                "metric": drill.get("metric"),
+                "how": drill_steps(str(drill.get("name") or ""), sport),
+            },
+        })
+    if training_items is not None:
+        cards = cards[:max(0, int(training_items) - 1)]
+    return cards
+
+
 def did_well(report: dict, fighter: str) -> dict | None:
     """What the fighter did well, beside "Fix this first": their first strength.
 

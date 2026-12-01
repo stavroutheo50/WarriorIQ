@@ -93,3 +93,29 @@ def test_progress_carries_the_new_numbers():
         "video": {"focus_fighter": "A"}}}
     point = build_progress([record], "A")["points"][-1]
     assert point["standing"] == 0.5 and point["circling"] == 0.05 and point["pace"] == -0.28
+
+
+def test_the_report_lists_the_rest_of_the_fights_training():
+    """2026-12-01: "Fix this first" showed one drill of the fight's four."""
+    from core.report import fix_first, more_training
+
+    own = _fighter(seen_seconds=83.7, standing_seconds=38.4, forward_seconds=19.1, backward_seconds=11.7,
+                   circling_seconds=5.8, centre_seconds=44.3, pace_change_percent=-28)
+    own["guard_index"] = 0.02
+    own["numbers"]["series"] = {"points": [{"t": float(t)} for t in range(0, 95, 5)]}
+    own["moments"]["footwork_body_lengths_per_second"]["low"] = [2.0, 24.0, 69.0]
+    coaching = build_pose_coaching("A", own, _fighter(), "kickboxing")
+    report = {"coaching": {"A": coaching}, "training_plan": {"A": build_training_plan(coaching, "A", own)},
+              "integrity": {"identity_evidence_trusted": True}, "scorecard": {"sport": "kickboxing"}}
+    first = fix_first(report, "A")
+    more = more_training(report, "A")
+    assert first["drill"]["metric"] == "guard_index"
+    assert [item["drill"]["metric"] for item in more] == [d["metric"] for d in coaching["drills"][1:]]
+    pace = next(item for item in more if item["drill"]["metric"] == "pace_fade")
+    assert pace["moment_clock"] == "1:09"          # a slow moment late in the fight, not the first minute
+    assert all(item["drill"]["how"] for item in more)
+    # The plan's allowance counts "Fix this first" as one; 0 shows none; a failed identity shows none.
+    assert len(more_training(report, "A", training_items=2)) == 1
+    assert more_training(report, "A", training_items=0) == []
+    report["integrity"]["identity_evidence_trusted"] = False
+    assert more_training(report, "A") == []
