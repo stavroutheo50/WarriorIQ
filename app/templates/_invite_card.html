@@ -1,0 +1,30 @@
+{#- Invite a training partner (owner, 2026-12-01; core/referrals.py). The
+    link is the account's own signed link; points come only once the partner
+    has a confirmed email and an analysed fight. -#}
+{% set invite = invite_info(request) %}
+{% if invite %}
+<section class="card invite-card" id="invite" aria-labelledby="inviteTitle">
+  <div class="eyebrow">Train with someone?</div>
+  <h2 id="inviteTitle">Invite a training partner</h2>
+  <p class="muted">Send them your link. When they analyse their first fight, you get {{ invite.points }} Fight Camp points: four invites buy an extra analysis.</p>
+  <div class="invite-link-row"><input class="invite-link" id="inviteLink" type="text" readonly value="{{ invite.link }}" aria-label="Your invite link"></div>
+  <div class="invite-actions">
+    <button class="btn" type="button" data-invite-share data-text="{{ invite.share_text }}" data-url="{{ invite.link }}" hidden>Share</button>
+    <a class="btn secondary" href="https://wa.me/?text={{ invite.share_text|urlencode }}" target="_blank" rel="noopener">WhatsApp</a>
+    <button class="btn secondary" type="button" data-invite-copy data-done-text="Link copied">Copy link</button>
+  </div>
+  {% if invite.joined %}<p class="small invite-count">{{ invite.joined }} joined with your link{% if invite.analysed %}, {{ invite.analysed }} analysed a fight{% endif %}.</p>{% endif %}
+</section>
+<script nonce="{{ request.state.csp_nonce }}">
+(function () {
+  var card = document.getElementById('invite'); if (!card) return;
+  var share = card.querySelector('[data-invite-share]'), copy = card.querySelector('[data-invite-copy]'), field = card.querySelector('#inviteLink');
+  if (share && navigator.share) { share.hidden = false; share.addEventListener('click', function () { navigator.share({ text: share.dataset.text }).catch(function () {}); }); }
+  copy.addEventListener('click', function () {
+    var done = function () { var was = copy.textContent; copy.textContent = copy.dataset.doneText; setTimeout(function () { copy.textContent = was; }, 2000); };
+    if (navigator.clipboard) { navigator.clipboard.writeText(field.value).then(done, function () { field.select(); }); } else { field.select(); document.execCommand('copy'); done(); }
+  });
+  field.addEventListener('focus', function () { field.select(); });
+})();
+</script>
+{% endif %}

@@ -208,3 +208,11 @@ picture { display: contents; }
 /* On a laptop (2026-12-01): the level ladder stretched to 1300px - three huge
    strips. It keeps the size it has on a phone or tablet. */
 .drill-ladder { max-width: 460px; }
+
+/* Invite a training partner (2026-12-01): report and Fight Camp. */
+.invite-card .invite-link-row { margin: 12px 0; }
+.invite-card .invite-link { width: 100%; font-size: 14px; }
+.invite-card .invite-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.invite-card .invite-count { margin-top: 10px; }
+.invite-landing .invite-lead { margin: 0 0 12px; }
+.invite-landing .invite-points { margin: 0 0 16px; padding-left: 18px; }
