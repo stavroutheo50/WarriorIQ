@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from core import referrals
 from core.camp import recurring_faults
 from core.report import fix_first
 
@@ -45,7 +46,8 @@ def _after(stamp: object, since: datetime) -> bool:
     return moment >= since
 
 
-def build(records: list[dict], sessions: list[dict], now: datetime, base_url: str) -> tuple[str, str] | None:
+def build(records: list[dict], sessions: list[dict], now: datetime, base_url: str,
+          invite_link: str | None = None) -> tuple[str, str] | None:
     """(subject, body) for one person, or None when there is nothing of theirs to say.
 
     ``records`` are their fights newest first, each {"job_id", "created_at",
@@ -85,7 +87,9 @@ def build(records: list[dict], sessions: list[dict], now: datetime, base_url: st
         lines += [f"- {fault['label']}: flagged in {fault['seen']} of your last {fault['of']} fights, "
                   + ("still showing in your latest." if fault["in_latest"] else "not flagged in your latest.")
                   for fault in faults]
-    lines += ["", f"Open Fight Camp: {base}/camp", "",
+    lines += ["", f"Open Fight Camp: {base}/camp"]
+    lines += referrals.email_lines(invite_link)
+    lines += ["",
               "You get this weekly note because you have a WarriorIQ account. "
               f"Turn it off in Settings: {base}/settings/privacy#weeklyEmail"]
     return "Your week on WarriorIQ", "\n".join(lines)

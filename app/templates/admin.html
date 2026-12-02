@@ -97,6 +97,20 @@
     <ul class="list-clean small">{% for person in ob.excluded %}<li>{{ person.created_at[:10] }} · {{ person.email }}{% if person.admin %} <span class="muted">(administrator)</span>{% else %} <form class="inline-form" method="post" action="/admin/accounts/{{ person.id }}/test-account"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="test" value="0"><button class="btn secondary tiny" type="submit">Count it again</button></form>{% endif %}</li>{% endfor %}</ul>
   </details>{% endif %}
 </section>
+{% set inv = o.invites %}
+<section class="card admin-section" id="adminInvites" aria-labelledby="adminInvitesTitle">
+  <div class="eyebrow">Invite a training partner</div><h2 id="adminInvitesTitle">Are invites bringing people in?</h2>
+  <dl class="admin-facts">
+    <div><dt>Joined with an invite</dt><dd>{{ inv.joined }}{% if inv.joined_month %} · {{ inv.joined_month }} in the last 30 days{% endif %}</dd></div>
+    <div><dt>Of those, analysed a fight</dt><dd>{{ inv.analysed }}{% if inv.analysed_share is not none %} ({{ inv.analysed_share }}%){% endif %}</dd></div>
+    <div><dt>People who invited</dt><dd>{{ inv.inviters }}</dd></div>
+    <div><dt>Points given for invites</dt><dd>{{ inv.points }} ({{ inv.rewards }} reward{{ '' if inv.rewards == 1 else 's' }}{% if inv.rewards_month %}, {{ inv.rewards_month }} in the last 30 days{% endif %})</dd></div>
+  </dl>
+  {% if inv.top %}<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Invited by</th><th>Joined</th><th>Analysed a fight</th><th>Latest join</th></tr></thead><tbody>
+    {% for row in inv.top %}<tr><td>{{ row.email }}</td><td>{{ row.joined }}</td><td>{{ row.analysed }}</td><td>{{ row.latest[:10] if row.latest else '—' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="muted">Nobody has joined with an invite link yet.</p>{% endif %}
+</section>
 <section class="card admin-section" id="adminPeople" aria-labelledby="adminPeopleTitle">
   <div class="eyebrow">People</div><h2 id="adminPeopleTitle">Accounts</h2>
   <div class="admin-tiles admin-tiles-small">

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from core import referrals
 from core.report import fix_first, more_training
 
 STEPS = ((7, 10, "7"), (21, 24, "21"))       # days quiet: from, until, name
@@ -43,7 +44,7 @@ def step_due(last: datetime | None, now: datetime) -> str | None:
     return next((name for start, end, name in STEPS if start <= days < end), None)
 
 
-def build(records: list[dict], step: str, base_url: str) -> tuple[str, str] | None:
+def build(records: list[dict], step: str, base_url: str, invite_link: str | None = None) -> tuple[str, str] | None:
     """(subject, body) for one person, or None when there is nothing of theirs to say."""
     base = base_url.rstrip("/")
     card, more = None, []
@@ -73,8 +74,9 @@ def build(records: list[dict], step: str, base_url: str) -> tuple[str, str] | No
               "",
               f"{base}/camp",
               "",
-              f"Analyse a new fight: {base}/analyze",
-              "",
+              f"Analyse a new fight: {base}/analyze"]
+    lines += referrals.email_lines(invite_link)
+    lines += ["",
               "You get training emails because you have a WarriorIQ account. "
               f"Turn them off in Settings: {base}/settings/privacy#weeklyEmail"]
     return subject, "\n".join(lines)

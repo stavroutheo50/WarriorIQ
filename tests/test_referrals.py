@@ -95,3 +95,38 @@ def test_rewards_stop_at_four_in_thirty_days():
     camp = client.get("/camp?full=1").text
     assert 'id="invite"' in camp and "6 joined with your link, 6 analysed a fight" in camp
     assert f"/invite/{_code(inviter)}" in camp
+
+
+def test_the_training_emails_carry_the_invite_link():
+    from app import comeback_email, weekly_email
+
+    link = "https://warrioriq.eu/invite/ya-0123456789"
+    _, body = comeback_email.build([], "7", "https://warrioriq.eu", invite_link=link)
+    assert link in body and "four invites buy an extra analysis" in body
+    # The opt-out line stays last.
+    assert body.rstrip().splitlines()[-1].startswith("You get training emails")
+    assert link not in comeback_email.build([], "7", "https://warrioriq.eu")[1]
+    assert weekly_email.build([], [], datetime.now(timezone.utc), "https://warrioriq.eu", invite_link=link) is None
+    # In the HTML the address is a plain link under the sentence, not a second button.
+    from core.email_html import render_email_html
+    page = render_email_html("Your training plan is waiting", body, "https://warrioriq.eu")
+    assert f'href="{link}"' in page and page.count("Open your training plan") == 1
+
+
+def test_the_admin_page_counts_invites():
+    from app import admin_overview
+
+    inviter, client = _member()
+    _, joined = _join(_code(inviter))
+    _analysed(joined)
+    web._reward_referrals(datetime.now(timezone.utc))
+    numbers = admin_overview.invites()
+    assert numbers["joined"] >= 1 and numbers["analysed"] >= 1 and numbers["rewards"] >= 1
+    assert any(row["id"] == inviter["id"] and row["joined"] == 1 for row in numbers["top"])
+    previous = web.SETTINGS.admin_emails
+    object.__setattr__(web.SETTINGS, "admin_emails", (inviter["email"].lower(),))
+    try:
+        page = client.get("/admin").text
+    finally:
+        object.__setattr__(web.SETTINGS, "admin_emails", previous)
+    assert 'id="adminInvites"' in page and "Are invites bringing people in?" in page

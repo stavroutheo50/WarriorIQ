@@ -52,6 +52,8 @@ def admin_page(request: Request, q: str = ""):
                 "live": m.admin_overview.live_jobs(m.list_jobs()),
                 # Where new accounts stop between sign-up and a report (2026-11-22).
                 "onboarding": m.admin_overview.onboarding(m.list_jobs()),
+                # Invite a training partner (core/referrals.py, 2026-12-02).
+                "invites": m.admin_overview.invites(),
                 "worker": m.worker_status(),
                 "worker_refusal": m.recent_worker_refusal(),
                 "payments_enabled": m.SETTINGS.payments_enabled,
