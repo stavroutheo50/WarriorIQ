@@ -63,3 +63,16 @@ def _base36(number: int) -> str:
 def share_text(link: str) -> str:
     return (f"I analyse my fights on WarriorIQ - it follows both fighters and gives you a training plan "
             f"from what it sees. Analyse one of yours free: {link}")
+
+
+def email_lines(link: str | None) -> list[str]:
+    """The invite paragraph for the training emails: blank line, then two lines.
+
+    The address shares its paragraph with the sentence, so core/email_html.py
+    makes it a plain link rather than a second button under the email's own.
+    """
+    if not link:
+        return []
+    return ["", f"Train with someone? Send them your link. When they analyse their first fight you get "
+                f"{INVITE_POINTS} Fight Camp points - four invites buy an extra analysis.",
+            link]

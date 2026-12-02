@@ -2482,7 +2482,7 @@ def _send_comeback_emails(now: datetime) -> int:
         records = [{"job_id": r["job_id"], "created_at": r.get("created_at"), "report": r["report"],
                     "fighter": _camp_fighter(r["report"], default_fighter)}
                    for r in reversed(_reports_for_profile(profile_id))]
-        message = comeback_email.build(records, step, base)
+        message = comeback_email.build(records, step, base, invite_link=_invite_link(account))
         delivered = bool(message) and send_transactional_email(account["email"], *message, optional=True)
         record_security_event(comeback_email.EVENTS[step], account_id=account_id, resource_type="account",
                               resource_id=marker, metadata={"email_delivery": "sent" if delivered else "unavailable"})
@@ -2512,7 +2512,8 @@ def _send_weekly_emails(now: datetime) -> int:
         records = [{"job_id": r["job_id"], "created_at": r.get("created_at"), "report": r["report"],
                     "fighter": _camp_fighter(r["report"], default_fighter)}
                    for r in reversed(_reports_for_profile(profile_id))]
-        message = weekly_email.build(records, list_training_sessions(profile_id), now, base)
+        message = weekly_email.build(records, list_training_sessions(profile_id), now, base,
+                                     invite_link=_invite_link(account))
         # Recorded either way, so an account with nothing to say is not
         # re-read every hour of Monday.
         delivered = bool(message) and send_transactional_email(account["email"], *message, optional=True)

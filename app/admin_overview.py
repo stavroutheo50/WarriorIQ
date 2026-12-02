@@ -398,6 +398,35 @@ def email_health(now: datetime | None = None, recent_bounces: int = 12) -> dict:
 
 # --- One person, for support (owner, 2026-11-16) -------------------------------
 
+def invites(now: datetime | None = None, top: int = 8) -> dict:
+    """Invite a training partner (2026-12-02): who joined through a link, who analysed, points given."""
+    now = now or datetime.now(timezone.utc)
+    month = _iso(now - timedelta(days=30))
+    init_db()
+    with connection() as con:
+        row = con.execute(
+            """SELECT COUNT(*) AS joined,
+                      COALESCE(SUM(a.created_at >= ?),0) AS joined_month,
+                      COALESCE(SUM(EXISTS(SELECT 1 FROM fights f WHERE f.profile_id = a.profile_id)),0) AS analysed,
+                      COUNT(DISTINCT a.referred_by) AS inviters
+               FROM accounts a WHERE a.referred_by IS NOT NULL""", (month,)).fetchone()
+        rewards = con.execute(
+            """SELECT COUNT(*) AS n, COALESCE(SUM(points),0) AS points,
+                      COALESCE(SUM(created_at >= ?),0) AS month FROM points_ledger WHERE reason='invited'""",
+            (month,)).fetchone()
+        people = con.execute(
+            """SELECT i.id, i.email, COUNT(a.id) AS joined,
+                      COALESCE(SUM(EXISTS(SELECT 1 FROM fights f WHERE f.profile_id = a.profile_id)),0) AS analysed,
+                      MAX(a.created_at) AS latest
+               FROM accounts a JOIN accounts i ON i.id = a.referred_by
+               GROUP BY i.id ORDER BY joined DESC, latest DESC LIMIT ?""", (int(top),)).fetchall()
+    result = dict(row)
+    result["rewards"], result["points"], result["rewards_month"] = int(rewards["n"]), int(rewards["points"]), int(rewards["month"])
+    result["analysed_share"] = round(100 * result["analysed"] / result["joined"]) if result["joined"] else None
+    result["top"] = [dict(item) for item in people]
+    return result
+
+
 def person(query: str, limit: int = 5) -> list[dict]:
     """Everything the admin needs to help one person, for accounts whose email matches."""
     import json
