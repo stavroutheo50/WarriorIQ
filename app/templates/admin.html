@@ -2,7 +2,7 @@
 {% block title %}Administration · WarriorIQ{% endblock %}
 {% block content %}
 {#- Give a plan for a set time (POST /admin/plans/grant). -#}
-{% macro plan_form(account_id, chosen, id_prefix) %}<form class="admin-plan-form" action="/admin/plans/grant" method="post"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="account_id" value="{{ account_id }}">
+{% macro plan_form(account_id, chosen, id_prefix, back='adminPlans') %}<form class="admin-plan-form" action="/admin/plans/grant" method="post"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="account_id" value="{{ account_id }}"><input type="hidden" name="back" value="{{ back }}">
   <div class="field"><label for="{{ id_prefix }}Plan">Plan</label><select id="{{ id_prefix }}Plan" name="plan_key">{% for key, label in plan_choices %}<option value="{{ key }}"{% if key == chosen %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
   <div class="field"><label for="{{ id_prefix }}Days">For how long</label><select id="{{ id_prefix }}Days" name="days">{% for value, label in plan_durations %}<option value="{{ value }}"{% if value == '30' %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
   <button class="btn" type="submit">Give this plan</button></form>{% endmacro %}
@@ -80,10 +80,19 @@
   <p class="small muted">Each new account's furthest step on the way to a first report. Steps between sign-up and a saved fight are recorded from {{ ob.tracking_since }}; an older account shows only what its saved fights and waiting analyses prove. "Chose a video" and "Started the upload" are recorded from {{ ob.upload_steps_since }}, so someone who stopped on the upload page before then may have got further than it shows.</p>
   {% if ob.total %}
   <ol class="admin-funnel">{% for step in ob.funnel %}<li><span>{{ step.label }}</span><b class="wiq-num">{{ step.count }}</b><i class="admin-funnel-bar" style="--share: {{ step.share }}%"></i><small>{{ step.share }}%</small></li>{% endfor %}</ol>
+  {% if ob.unconfirmed %}<div class="admin-unconfirmed-summary"><h3>Why emails are not confirmed</h3>
+    <ul class="list-clean small">{% for reason in ob.unconfirmed %}<li><b class="wiq-num">{{ reason.count }}</b> {{ reason.label }}</li>{% endfor %}</ul>
+    <p class="small muted">From the confirmation emails, reminders and bounces on record. "Skip for now" and codes that did not work are recorded from 3 December 2026; before that, someone who skipped shows as "never used".</p></div>{% endif %}
   <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Joined</th><th>Email</th><th>Got as far as</th><th>Stopped before</th><th>Now</th><th>Last problem shown to them</th><th>Last seen</th><th><span class="visually-hidden">Test account</span></th></tr></thead><tbody>
     {% for person in ob.people %}<tr>
       <td>{{ person.created_at[:10] }}</td>
-      <td>{{ person.email }}{% if not person.email_confirmed %} <span class="small muted">(email not confirmed)</span>{% endif %}</td>
+      <td class="admin-person-cell">{{ person.email }}
+        {% if person.unconfirmed_why %}<span class="admin-unconfirmed small">Email not confirmed: {{ person.unconfirmed_why.label }}{% if person.unconfirmed_why.facts %} <span class="muted">({{ person.unconfirmed_why.facts|join(', ') }})</span>{% endif %}</span>{% endif %}
+        {#- Promote a new account (owner, 2026-12-03): give it a better plan from its row. -#}
+        <span class="admin-plan-now small">Plan: {{ plan_label(person.plan) }}{% if person.given_until %}, given until {{ person.given_until[:10] }}{% endif %}</span>
+        <details class="admin-give-plan"><summary>Give a better plan</summary>{{ plan_form(person.id, plan_choices[0][0] if plan_choices else '', 'ob' ~ person.id, 'adminOnboarding') }}</details>
+        {% if person.given_until %}<form class="inline-form" method="post" action="/admin/plans/end"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="account_id" value="{{ person.id }}"><input type="hidden" name="back" value="adminOnboarding"><button class="btn secondary tiny" type="submit">End the given plan</button></form>{% endif %}
+      </td>
       <td>{{ person.furthest }}{% if person.before_tracking and person.furthest_key != 'finished' %} <span class="small muted">(joined before tracking: later steps unknown)</span>{% endif %}</td>
       <td>{{ person.next_step or '—' }}</td>
       <td>{{ person.blocked or person.now or '—' }}</td>

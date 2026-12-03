@@ -28,7 +28,7 @@
       <input type="hidden" name="next" value="{{ next_path }}">
       <button class="btn secondary" type="submit">Send a new code</button>
     </form>
-    <p class="small code-skip"><a class="text-link" href="{{ next_path }}">Skip for now</a> &middot; <a class="text-link" href="/settings/privacy#security">Wrong email address?</a></p>
+    <p class="small code-skip"><a class="text-link" href="/verify-email/code/skip?next={{ next_path|urlencode }}">Skip for now</a> &middot; <a class="text-link" href="/settings/privacy#security">Wrong email address?</a></p>
   </section>
 </section>
 <script nonce="{{ request.state.csp_nonce }}">

@@ -4628,6 +4628,23 @@ def verify_code_page(request: Request, next: str = "/analyze"):
     return _code_page(request, account, next)
 
 
+# Why new accounts stay unconfirmed (owner, 2026-12-03: "six of our last 10
+# accounts have not confirmed their email, check why"). The code page's "Skip
+# for now" and a code that did not work are recorded, so the admin page can
+# say which it was for each account (app/admin_overview.py onboarding).
+CODE_SKIPPED_EVENT = "email_code_skipped"
+CODE_PROBLEM_EVENT = "email_code_problem"
+
+
+@app.get("/verify-email/code/skip")
+def verify_code_skip(request: Request, next: str = "/analyze"):
+    account = _account(request)
+    if account is not None and not account.get("email_verified_at"):
+        record_security_event(CODE_SKIPPED_EVENT, account_id=int(account["id"]), resource_type="account",
+                              resource_id=str(account["id"]))
+    return RedirectResponse(_safe_next(next or "/analyze"), status_code=303)
+
+
 @app.post("/verify-email/code", response_class=HTMLResponse, dependencies=[Depends(require_csrf)])
 def verify_code_submit(request: Request, code: str = Form(""), next: str = Form("/analyze")):
     _enforce_rate_limit(request, "verify-code", 20, 600)
@@ -4644,6 +4661,8 @@ def verify_code_submit(request: Request, code: str = Form(""), next: str = Form(
         record_security_event("email_verified", account_id=int(account["id"]), metadata={"via": "code"})
         finish_auth_waits(int(account["id"]), "verify")
         return RedirectResponse(_after_code(next), status_code=303)
+    record_security_event(CODE_PROBLEM_EVENT, account_id=int(account["id"]), resource_type="account",
+                          resource_id=str(account["id"]), metadata={"outcome": outcome})
     if outcome == "wrong":
         left = code_attempts_left(int(account["id"]))
         return _code_page(request, account, next, status_code=400,

@@ -216,3 +216,12 @@ picture { display: contents; }
 .invite-card .invite-count { margin-top: 10px; }
 .invite-landing .invite-lead { margin: 0 0 12px; }
 .invite-landing .invite-points { margin: 0 0 16px; padding-left: 18px; }
+
+/* Admin, "Where new accounts stop" (2026-12-03): why an email is unconfirmed, and a plan to give. */
+.admin-person-cell .admin-unconfirmed, .admin-person-cell .admin-plan-now { display: block; margin-top: 4px; }
+.admin-person-cell .admin-unconfirmed { color: var(--wiq-warning); }
+.admin-person-cell .admin-give-plan { margin-top: 6px; }
+.admin-person-cell .admin-give-plan summary { cursor: pointer; font-size: 13px; color: var(--wiq-a); }
+.admin-person-cell .admin-plan-form { margin-top: 8px; min-width: 220px; }
+.admin-unconfirmed-summary { margin: 0 0 16px; }
+.admin-unconfirmed-summary h3 { font-size: 16px; margin: 0 0 6px; }

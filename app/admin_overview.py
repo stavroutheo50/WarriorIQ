@@ -514,6 +514,69 @@ _JOB_NOW = {"uploading": "upload still in progress", "selecting": "uploaded, has
             "interrupted": "analysis paused (computer stopped mid-way)", "error": "analysis failed"}
 
 
+# Why a new account has not confirmed its email (owner, 2026-12-03), from
+# what was recorded: the confirmation email, its reminder, a bounce, the code
+# page's "Skip for now" (app/main.py CODE_SKIPPED_EVENT) and codes that did
+# not work. Skips and code problems are recorded from 2026-12-03 only.
+CONFIRM_EVENTS = ("email_verification_requested", "email_verification_resent", "email_verification_reminder_sent",
+                  "email_code_skipped", "email_code_problem")
+UNCONFIRMED_LABELS = {
+    "wrong_address": "The address does not exist (mistyped?)",
+    "blocked": "Their mail server refused our email",
+    "not_sent": "Our confirmation email failed to send",
+    "code_trouble": "Tried the code, it did not work",
+    "skipped": "Tapped \"Skip for now\" and never came back to it",
+    "not_opened": "Email sent, never used (not opened, or in spam)",
+    "unknown": "No confirmation email on record",
+}
+
+
+def why_unconfirmed(account: dict, events: list[dict]) -> dict:
+    """The likeliest reason, worst first, with the facts it rests on."""
+    def sent(event):
+        return _was_sent(event["meta"])
+
+    requested = [e for e in events if e["type"] in {"email_verification_requested", "email_verification_resent"}]
+    reminders = [e for e in events if e["type"] == "email_verification_reminder_sent"]
+    problems = [e for e in events if e["type"] == "email_code_problem"]
+    skipped = any(e["type"] == "email_code_skipped" for e in events)
+    facts = []
+    if requested:
+        good = sum(1 for e in requested if sent(e))
+        facts.append(f"{good} of {len(requested)} confirmation email{'' if len(requested) == 1 else 's'} sent")
+    if reminders:
+        facts.append("reminder sent" if any(sent(e) for e in reminders) else "reminder failed to send")
+    if problems:
+        facts.append(f"{len(problems)} code tr{'y' if len(problems) == 1 else 'ies'} failed")
+    if skipped:
+        facts.append("skipped the code page")
+    bounce = account.get("email_bounce_kind")
+    if bounce == "invalid":
+        key = "wrong_address"
+    elif bounce == "blocked":
+        key = "blocked"
+    elif requested and not any(sent(e) for e in requested + reminders):
+        key = "not_sent"
+    elif problems:
+        key = "code_trouble"
+    elif skipped:
+        key = "skipped"
+    elif requested:
+        key = "not_opened"
+    else:
+        key = "unknown"
+    return {"key": key, "label": UNCONFIRMED_LABELS[key], "facts": facts}
+
+
+def _plan_now(row: dict, now: datetime) -> str:
+    """The plan the account has today: a given plan until its end date, else its own."""
+    given = str(row.get("plan_override") or "")
+    until = str(row.get("plan_override_until") or "")
+    if given and (not until or until >= _iso(now)):
+        return given
+    return str(row.get("plan") or "free")
+
+
 def onboarding(jobs: list[tuple[str, dict]], days: int = 14, now: datetime | None = None) -> dict:
     """Each account made in the last `days`: the furthest step reached and where it stands now."""
     now = now or datetime.now(timezone.utc)
@@ -522,7 +585,8 @@ def onboarding(jobs: list[tuple[str, dict]], days: int = 14, now: datetime | Non
     with connection() as con:
         rows = [dict(row) for row in con.execute(
             """SELECT a.id, a.email, a.created_at, a.email_verified_at, a.guardian_approval_status,
-                      a.account_status,
+                      a.account_status, a.plan, a.plan_override, a.plan_override_until, a.email_bounce_kind,
+                      (SELECT GROUP_CONCAT(provider) FROM oauth_identities o WHERE o.account_id = a.id) AS providers,
                       (SELECT COUNT(*) FROM fights f WHERE f.profile_id = a.profile_id) AS fights,
                       (SELECT MAX(created_at) FROM sessions s WHERE s.account_id = a.id) AS last_sign_in
                FROM accounts a WHERE a.created_at >= ? ORDER BY a.created_at DESC""", (since,))]
@@ -538,6 +602,7 @@ def onboarding(jobs: list[tuple[str, dict]], days: int = 14, now: datetime | Non
                 continue
         events: dict[int, list[dict]] = {}
         signed_in: dict[int, str] = {}
+        confirm_events: dict[int, list[dict]] = {}
         if rows:
             marks = ",".join("?" * len(rows))
             for row in con.execute(
@@ -558,6 +623,16 @@ def onboarding(jobs: list[tuple[str, dict]], days: int = 14, now: datetime | Non
                           AND event_type IN ('login_succeeded', 'social_login_succeeded', 'account_created')
                         GROUP BY account_id""", tuple(r["id"] for r in rows)):
                 signed_in[int(row["account_id"])] = row["at"]
+            for row in con.execute(
+                    f"""SELECT account_id, event_type, occurred_at, metadata_json FROM security_events
+                        WHERE account_id IN ({marks}) AND event_type IN ({",".join("?" * len(CONFIRM_EVENTS))})
+                        ORDER BY occurred_at""", tuple(r["id"] for r in rows) + CONFIRM_EVENTS):
+                try:
+                    metadata = json.loads(row["metadata_json"] or "{}")
+                except ValueError:
+                    metadata = {}
+                confirm_events.setdefault(int(row["account_id"]), []).append(
+                    {"type": row["event_type"], "meta": metadata})
     held: dict[int, list[str]] = {}
     for _, job in jobs:
         owner = str(job.get("owner_key") or "")
@@ -613,9 +688,20 @@ def onboarding(jobs: list[tuple[str, dict]], days: int = 14, now: datetime | Non
             "refusals": len(refusals),
             "before_tracking": str(row["created_at"] or "") < JOURNEY_TRACKING_SINCE and not account_events,
             "last_seen": max(seen) if seen else None,
+            "plan": _plan_now(row, now),
+            "given_until": (row["plan_override_until"] or "") if _plan_now(row, now) != (row["plan"] or "free") else "",
+            "unconfirmed_why": (None if row["email_verified_at"] else
+                                why_unconfirmed(row, confirm_events.get(int(row["id"]), []))),
         })
     total = len(people)
     funnel = [{"key": key, "label": label, "count": reached_counts[key],
                "share": round(reached_counts[key] / total * 100) if total else 0} for key, label in JOURNEY_STEPS]
+    reasons: dict[str, int] = {}
+    for item in people:
+        if item["unconfirmed_why"]:
+            reasons[item["unconfirmed_why"]["key"]] = reasons.get(item["unconfirmed_why"]["key"], 0) + 1
+    unconfirmed = [{"key": key, "label": UNCONFIRMED_LABELS[key], "count": count}
+                   for key, count in sorted(reasons.items(), key=lambda pair: -pair[1])]
     return {"days": days, "total": total, "funnel": funnel, "people": people, "excluded": excluded,
+            "unconfirmed": unconfirmed,
             "tracking_since": JOURNEY_TRACKING_SINCE, "upload_steps_since": UPLOAD_STEPS_SINCE}
