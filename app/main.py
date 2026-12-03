@@ -112,6 +112,7 @@ from core.evidence_trust import accepted_model_event, report_evidence_trust
 from core.fight_stats import normalize_outcome, summarize_fight_events
 from core.coaching import POSE_DIMENSIONS, build_coaching, build_training_plan, coaching_gaps
 from core.coaching import MIN_EFFECT as COACHING_MIN_EFFECT
+from core.coaching import BACKING_MIN_SECONDS, CIRCLING_LINE, PACE_FADE_LINE
 from core.bounces import check_mailboxes as check_bounce_mailboxes
 from core import referrals
 from core.db import (last_security_event_at, points_since, record_email_bounce, referral_inviter_ids,
@@ -628,7 +629,7 @@ PUBLIC_INDEX_ROUTES = (
     "/boxing-fight-analysis", "/taekwondo-fight-analysis", "/ai-sparring-analysis",
     "/keep-your-guard-up-drill", "/balance-after-kicking-drill", "/ring-centre-control-drill",
     "/forward-pressure-drill", "/footwork-drill-for-fighters",
-    "/how-to-analyse-a-fight-video", "/how-fights-are-scored",
+    "/how-to-analyse-a-fight-video", "/how-fights-are-scored", "/fight-pace-drill", "/cut-angles-drill",
     "/analyze", "/analyze/kickboxing", "/analyze/boxing", "/analyze/muay_thai",
     "/analyze/taekwondo", "/analyze/mma", "/scorer",
 )
@@ -1030,6 +1031,59 @@ def _drill_guide(slug: str, drill: str, metric: str, title: str, description: st
 
 
 SEARCH_GUIDES.update({slug: _drill_guide(slug, *spec) for slug, spec in DRILL_PAGES.items()})
+
+
+# Pages for the movement drills (owner, 2026-12-03), given since 2026-11-30
+# when the plain fight numbers cross a line (core/coaching.py
+# _movement_findings). Steps and rounds from core/drills.py; the line each
+# page names is the one the analysis uses.
+def _movement_drill_guide(slug: str, drill: str, title: str, description: str, heading: str,
+                          trigger: str) -> dict:
+    from core.drills import LEVEL_ROUNDS
+
+    how = drill_steps(drill)
+    rounds = LEVEL_ROUNDS[drill]
+    return {
+        "title": title, "description": description, "eyebrow": f"Drill · {drill}", "heading": heading,
+        "intro": f"{drill} is one of the drills WarriorIQ's fight reports give {trigger}",
+        "sections": [
+            {"title": "The drill, step by step", "body": "Four steps, the same in every sport the drill fits.",
+             "items": [f"{step['label']}: {step['text']}" for step in how["steps"]]},
+            {"title": "Three levels", "body": (
+                "Reports set the level from how far the fight was from the line: Foundation when it was far, "
+                "Sharpen when it was close. The next fight moves you up or down."),
+             "items": [f"{level}: {text}" for level, text in rounds.items()]},
+            {"title": "Orthodox or southpaw", "body": how["stance"]},
+            {"title": "No partner today", "body": _sentence(how["solo"].removeprefix("No partner today: "))},
+        ],
+        "faqs": [
+            {"question": "Which sports is this drill for?",
+             "answer": "Kickboxing, Muay Thai, boxing, taekwondo and the stand-up in MMA."},
+            {"question": "How do I know if I need it?", "answer": (
+                "Film a sparring round or fight with both fighters in view, head to feet, and analyse it. The "
+                "report gives this drill only when the numbers show it, and says what they were.")},
+        ],
+        "related": [("Footwork drill", "/footwork-drill-for-fighters"),
+                    ("Ring centre control drill", "/ring-centre-control-drill"),
+                    ("How to analyse your own fight video", "/how-to-analyse-a-fight-video")],
+    }
+
+
+MOVEMENT_DRILL_PAGES = {
+    "fight-pace-drill": ("Pace rounds",
+        "Fight Pace Drill: Stop Fading in the Last Round | WarriorIQ",
+        "A conditioning drill for fighters who slow down late: the last 20 seconds of every round as busy as the first.",
+        "Keep the same pace to the bell.",
+        f"when a fighter's movement in the last part of a fight dropped by {abs(PACE_FADE_LINE)}% or more "
+        "from the start."),
+    "cut-angles-drill": ("Angle rounds",
+        "Cut Angles Drill: Stop Backing Up in a Straight Line | WarriorIQ",
+        "A footwork drill for fighters who retreat straight back: step off to the side and pivot every time they come in.",
+        "Step off and pivot, never straight back.",
+        f"when a fighter gave ground for at least {BACKING_MIN_SECONDS:.0f} seconds but spent under "
+        f"{CIRCLING_LINE * 100:.0f}% of the time they were seen circling."),
+}
+SEARCH_GUIDES.update({slug: _movement_drill_guide(slug, *spec) for slug, spec in MOVEMENT_DRILL_PAGES.items()})
 
 
 def common_guide_faqs() -> list[dict]:
@@ -11303,6 +11357,8 @@ def ringside_score(request: Request, payload: RingsidePayload):
 @app.get("/how-to-record-a-fight-for-analysis", response_class=HTMLResponse)
 @app.get("/how-to-analyse-a-fight-video", response_class=HTMLResponse)
 @app.get("/how-fights-are-scored", response_class=HTMLResponse)
+@app.get("/fight-pace-drill", response_class=HTMLResponse)
+@app.get("/cut-angles-drill", response_class=HTMLResponse)
 def search_guide_page(request: Request):
     slug = request.url.path.strip("/")
     page = SEARCH_GUIDES.get(slug)
