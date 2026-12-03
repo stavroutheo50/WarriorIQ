@@ -464,6 +464,8 @@ templates.env.globals["coaching_gaps"] = coaching_gaps
 # The report's top card: the one fault, its moment and its drill (core/report.py).
 templates.env.globals["fix_first"] = fix_first
 templates.env.globals["more_training"] = more_training
+templates.env.filters["faq_entities"] = lambda pairs: [
+    {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in pairs]
 templates.env.globals["invite_info"] = lambda request: _invite_info(_account(request))
 templates.env.globals["personalize_drill"] = personalize
 
@@ -626,6 +628,7 @@ PUBLIC_INDEX_ROUTES = (
     "/boxing-fight-analysis", "/taekwondo-fight-analysis", "/ai-sparring-analysis",
     "/keep-your-guard-up-drill", "/balance-after-kicking-drill", "/ring-centre-control-drill",
     "/forward-pressure-drill", "/footwork-drill-for-fighters",
+    "/how-to-analyse-a-fight-video", "/how-fights-are-scored",
     "/analyze", "/analyze/kickboxing", "/analyze/boxing", "/analyze/muay_thai",
     "/analyze/taekwondo", "/analyze/mma", "/scorer",
 )
@@ -848,6 +851,117 @@ SEARCH_GUIDES = {
         ],
         "related": [("Kickboxing fight analysis", "/kickboxing-fight-analysis"), ("K-1 fight analysis", "/k1-fight-analysis")],
     },
+    # Pages that answer what people ask search engines and AI assistants
+    # (owner, 2026-12-03: "make it more visible for search engines and AI
+    # chatbots"). General method and rules, said plainly; what WarriorIQ does
+    # is said only as far as the analysis does it.
+    "how-to-analyse-a-fight-video": {
+        "title": "How to Analyse Your Own Fight or Sparring Video | WarriorIQ",
+        "description": ("A step-by-step way to review your own boxing, kickboxing, Muay Thai, taekwondo or MMA "
+                        "footage: what to watch, what to write down, and how to turn it into one thing to train."),
+        "eyebrow": "Fight video review",
+        "heading": "How to analyse your own fight video.",
+        "intro": ("Most fighters watch their footage once, wince, and change nothing. A useful review is slower and "
+                  "narrower: one round at a time, a few questions asked the same way every time, and one thing to "
+                  "train at the end. This is the method, by hand - and where WarriorIQ does the measuring for you."),
+        "sections": [
+            {"title": "Watch it once without stopping", "body": (
+                "Watch the whole fight or round once at normal speed and write down only your overall feeling: "
+                "who controlled it, and when that changed. Do not pause yet. This first pass stops you judging "
+                "the whole fight on one exchange you remember.")},
+            {"title": "Then go round by round, with the same questions", "body": (
+                "Watch each round again and answer the same questions every time, so two fights can be compared."),
+             "items": [
+                "Where did I stand? Centre of the ring, or with my back near the ropes?",
+                "Who walked forward, and who gave ground?",
+                "Did my hands come back to my face after each combination?",
+                "Was I balanced after kicking or punching, or falling out of position?",
+                "Did I stand still for long stretches, or keep moving?",
+                "Did my pace drop in the last round compared with the first?",
+            ]},
+            {"title": "Count, do not guess", "body": (
+                "Feelings about a fight are unreliable; counts are not. Count how often one thing happened - "
+                "hands dropping after a combination, or being on the ropes - with the time it happened. A "
+                "number you can watch again is something a coach can act on; \"I was sloppy\" is not.")},
+            {"title": "Pick one thing and one drill", "body": (
+                "End the review with a single priority - the mistake that showed most, or cost you most - and one "
+                "drill for it. Train it for two to four weeks, then film the same kind of round again and check "
+                "whether the count moved. Changing five things at once usually changes none of them.")},
+            {"title": "Where WarriorIQ helps", "body": (
+                "WarriorIQ does the counting and measuring on the video. It follows both fighters and measures "
+                "where each stood and moved, pressure, time in the centre, guard and balance, round by round. "
+                "The report names the first thing to fix, shows the moments it happened, and gives a drill set "
+                "for your level. You still make the call; it gives you the numbers to make it with.")},
+        ],
+        "faqs": [
+            {"question": "How often should I review my fight footage?", "answer": (
+                "After every competition, and once every two to four weeks of sparring is a practical rhythm: "
+                "often enough to see whether a drill is working, not so often that you chase noise from one round.")},
+            {"question": "Should I review my opponent too?", "answer": (
+                "Yes. What you did only makes sense next to what they did: backing up is a choice against a "
+                "pressure fighter and a problem against a counter-puncher. WarriorIQ measures both fighters for "
+                "this reason.")},
+        ],
+        "related": [("Record better analysis footage", "/how-to-record-a-fight-for-analysis"),
+                    ("AI sparring analysis", "/ai-sparring-analysis"),
+                    ("How fights are scored", "/how-fights-are-scored")],
+    },
+    "how-fights-are-scored": {
+        "title": "How Boxing, Kickboxing, Muay Thai, MMA and Taekwondo Are Scored | WarriorIQ",
+        "description": ("The scoring systems of boxing, kickboxing and K-1, Muay Thai, MMA and taekwondo explained "
+                        "simply: the 10-point must system, what judges look for, and how taekwondo's electronic points work."),
+        "eyebrow": "Combat sports scoring",
+        "heading": "How fights are scored, sport by sport.",
+        "intro": ("Most striking sports use the same base - the 10-point must system - but each asks its judges to "
+                  "value different things. Taekwondo is the exception, with points per technique. This is the "
+                  "general picture; the exact rules belong to each organisation and event, so check the rules of "
+                  "the competition you are entering."),
+        "sections": [
+            {"title": "The 10-point must system", "body": (
+                "Used in boxing, kickboxing and K-1, Muay Thai and MMA. Each judge scores every round on its own: "
+                "the fighter who won the round gets 10 points and the other 9 or fewer. A round won clearly, or "
+                "with a knockdown, can be scored 10-8. At the end each judge adds up their rounds, and the "
+                "judges' cards decide the winner if nobody is stopped.")},
+            {"title": "Boxing", "body": (
+                "Judges look for clean, effective punches that land, effective aggression, ring generalship "
+                "(controlling where the fight happens) and defence. A knockdown usually costs the fighter who "
+                "went down a point in that round.")},
+            {"title": "Kickboxing and K-1", "body": (
+                "Punches, kicks and, under K-1 rules, knees all score. Judges look for clean, effective strikes "
+                "and damage, knockdowns, and who controlled the fight. Many K-1-style events also stop a fight "
+                "after a set number of knockdowns in one round.")},
+            {"title": "Muay Thai", "body": (
+                "Kicks, knees, elbows and punches score, and clinch work counts. Judges favour techniques that "
+                "visibly affect the opponent, balance and composure, and clear dominance; a strike that knocks a "
+                "fighter off balance is valued more than one that lands with no effect.")},
+            {"title": "MMA", "body": (
+                "Under the Unified Rules, judges look first at effective striking and grappling - what had "
+                "impact. Only if that is even do they look at effective aggressiveness, and then at cage control.")},
+            {"title": "Taekwondo", "body": (
+                "Olympic-style (World Taekwondo) taekwondo is scored by points per technique, with electronic "
+                "body protectors and head gear registering kicks: punches to the body score least, kicks to the "
+                "head more than kicks to the body, and spinning kicks earn extra. Penalties give the opponent a "
+                "point. ITF taekwondo is scored by judges instead.")},
+            {"title": "What WarriorIQ's score estimate is", "body": (
+                "WarriorIQ estimates a round-by-round score under the rules of the sport you choose, from what "
+                "it measured on the video. It is a training estimate, to help you see how a round might have "
+                "been read - not an official decision and not a replacement for licensed judges."
+                if feature_is_on("scoring") else
+                "WarriorIQ does not score fights yet: score estimates are coming once strikes can be counted "
+                "accurately. When they arrive they will be training estimates, not official decisions.")},
+        ],
+        "faqs": [
+            {"question": "What does 10-9 mean in a fight?", "answer": (
+                "It is one judge's score for one round under the 10-point must system: the fighter who won the "
+                "round gets 10 and the other 9. A 10-8 round means a clearly dominant round, often with a knockdown.")},
+            {"question": "Why do judges disagree?", "answer": (
+                "Each judge scores each round alone, from their own seat, and close rounds come down to what "
+                "each judge saw as more effective. A split decision means the judges' cards pointed to different winners.")},
+        ],
+        "related": [("How to analyse your own fight video", "/how-to-analyse-a-fight-video"),
+                    ("Kickboxing fight analysis", "/kickboxing-fight-analysis"),
+                    ("Boxing fight analysis", "/boxing-fight-analysis")],
+    },
 }
 
 # One page per coaching drill (owner, 2026-11-29), from the same step-by-step
@@ -916,6 +1030,34 @@ def _drill_guide(slug: str, drill: str, metric: str, title: str, description: st
 
 
 SEARCH_GUIDES.update({slug: _drill_guide(slug, *spec) for slug, spec in DRILL_PAGES.items()})
+
+
+def common_guide_faqs() -> list[dict]:
+    """The questions every guide answers the same way (owner, 2026-12-03).
+
+    What people ask a search engine or an AI assistant before trying a fight
+    analysis app: what it costs, whether the video stays private, what is
+    needed to film, which sports. Read from the settings and plans on each
+    request, so the answers cannot drift from the site.
+    """
+    plans = [plan["label"] for key, plan in offered_plans().items() if key != "free"]
+    starter = PLANS["free"]
+    cost = (f"Starting is free: the Starter plan gives {starter['limit_label'].lower()}, with no card. "
+            f"Paid plans ({', '.join(plans)}) add more analyses and fuller reports.")
+    if not SETTINGS.payments_enabled:
+        cost += " Billing is not open yet, so paid plans cannot be bought today."
+    return [
+        {"question": "How much does WarriorIQ cost?", "answer": cost},
+        {"question": "Is my fight video private?", "answer": (
+            "Yes. A fight is private to your account unless you share it. Uploaded videos are deleted after "
+            f"{SETTINGS.saved_video_retention_days} days, and you can export or delete your data at any time.")},
+        {"question": "What do I need to film a fight for analysis?", "answer": (
+            "A phone is enough. Film from one steady, wide angle with both fighters in view from head to feet, "
+            "in landscape, in the best light you have.")},
+        {"question": "Which sports does WarriorIQ analyse?", "answer": (
+            "Kickboxing (including K-1 rules), boxing, Muay Thai, taekwondo (WT and ITF) and MMA, for sparring "
+            "and competition footage.")},
+    ]
 
 
 class StartPayload(BaseModel):
@@ -11159,20 +11301,37 @@ def ringside_score(request: Request, payload: RingsidePayload):
 @app.get("/footwork-drill-for-fighters", response_class=HTMLResponse)
 @app.get("/fight-video-analysis-for-coaches", response_class=HTMLResponse)
 @app.get("/how-to-record-a-fight-for-analysis", response_class=HTMLResponse)
+@app.get("/how-to-analyse-a-fight-video", response_class=HTMLResponse)
+@app.get("/how-fights-are-scored", response_class=HTMLResponse)
 def search_guide_page(request: Request):
     slug = request.url.path.strip("/")
     page = SEARCH_GUIDES.get(slug)
     if page is None:
         raise HTTPException(404)
+    base = SETTINGS.public_base_url
+    asked = {item["question"] for item in page["faqs"]}
+    page = {**page, "faqs": page["faqs"] + [item for item in common_guide_faqs() if item["question"] not in asked]}
     schema = {
         "@context": "https://schema.org",
         "@graph": [
             {
                 "@type": "Article",
                 "headline": page["heading"],
+                "name": page["title"].removesuffix(" | WarriorIQ"),
                 "description": page["description"],
-                "mainEntityOfPage": f"{SETTINGS.public_base_url}/{slug}",
-                "publisher": {"@type": "Organization", "name": "WarriorIQ"},
+                "inLanguage": "en-GB",
+                "mainEntityOfPage": f"{base}/{slug}",
+                "author": {"@type": "Organization", "name": "WarriorIQ", "url": f"{base}/"},
+                "publisher": {"@type": "Organization", "name": "WarriorIQ", "url": f"{base}/",
+                              "logo": {"@type": "ImageObject", "url": f"{base}/static/warrioriq-logo-192.png"}},
+                "image": f"{base}/static/warrioriq-social-card.png",
+            },
+            {
+                "@type": "BreadcrumbList",
+                "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": "WarriorIQ", "item": f"{base}/"},
+                    {"@type": "ListItem", "position": 2, "name": page["eyebrow"], "item": f"{base}/{slug}"},
+                ],
             },
             {
                 "@type": "FAQPage",
