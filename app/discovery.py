@@ -68,6 +68,8 @@ Privacy: fights are private to the account unless shared; uploaded videos are de
 - [Boxing fight analysis]({base}/boxing-fight-analysis)
 - [Taekwondo analysis (WT and ITF)]({base}/taekwondo-fight-analysis)
 - [AI sparring analysis]({base}/ai-sparring-analysis)
+- [How to analyse your own fight video]({base}/how-to-analyse-a-fight-video): a step-by-step review method
+- [How fights are scored]({base}/how-fights-are-scored): the 10-point must system and taekwondo points, sport by sport
 
 ## Drills (from WarriorIQ's coaching)
 
