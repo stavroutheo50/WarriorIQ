@@ -78,6 +78,8 @@ Privacy: fights are private to the account unless shared; uploaded videos are de
 - [Ring centre control drill]({base}/ring-centre-control-drill)
 - [Forward pressure drill]({base}/forward-pressure-drill)
 - [Footwork drill for fighters]({base}/footwork-drill-for-fighters)
+- [Fight pace drill: stop fading late]({base}/fight-pace-drill)
+- [Cut angles drill: stop backing up straight]({base}/cut-angles-drill)
 
 ## Trust
 

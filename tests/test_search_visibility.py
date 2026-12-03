@@ -63,3 +63,19 @@ def test_the_home_page_has_faq_data_matching_its_questions():
         assert f"<summary>{question['name']}</summary>" in page
     app = next(item for item in _structured(page) if item["@type"] == "SoftwareApplication")
     assert app["offers"]["price"] == "0"
+
+
+def test_the_movement_drills_have_pages_from_the_reports_own_steps_and_lines():
+    from core.coaching import CIRCLING_LINE, PACE_FADE_LINE
+    from core.drills import DRILL_STEPS, LEVEL_ROUNDS
+
+    client = BrowserClient(web.app)
+    llms = client.get("/llms.txt").text
+    for slug, spec in web.MOVEMENT_DRILL_PAGES.items():
+        page = client.get(f"/{slug}")
+        assert page.status_code == 200 and f"/{slug}" in web.PUBLIC_INDEX_ROUTES and f"/{slug}" in llms
+        first_step = DRILL_STEPS[spec[0]]["steps"][0][1]
+        assert first_step.split(".")[0].replace("'", "&#39;") in page.text, slug
+        assert LEVEL_ROUNDS[spec[0]]["Sharpen"].split(":")[0] in page.text
+    assert f"{abs(PACE_FADE_LINE)}%" in web.SEARCH_GUIDES["fight-pace-drill"]["intro"]
+    assert f"{CIRCLING_LINE * 100:.0f}%" in web.SEARCH_GUIDES["cut-angles-drill"]["intro"]
