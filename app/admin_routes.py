@@ -296,7 +296,7 @@ _PLAN_DURATIONS = [("7", "1 week"), ("14", "2 weeks"), ("30", "1 month"), ("90",
 
 @app.post("/admin/plans/grant", dependencies=[Depends(m.require_csrf)])
 def admin_grant_plan(request: Request, account_id: int = Form(...), plan_key: str = Form(...),
-                     days: str = Form("30")):
+                     days: str = Form("30"), back: str = Form("adminPlans")):
     """Give a person a plan for a set time, from their request or their support card.
 
     Billing is not touched: this is the same local entitlement as
@@ -305,17 +305,26 @@ def admin_grant_plan(request: Request, account_id: int = Form(...), plan_key: st
     """
     if not m._is_admin(request):
         raise HTTPException(404)
+    # Back to the section the form was in: the plan requests, or a new
+    # account's row in "Where new accounts stop" (owner, 2026-12-03).
+    back = back if back in {"adminPlans", "adminOnboarding", "adminPeople"} else "adminPlans"
     if days not in {value for value, _ in _PLAN_DURATIONS} or plan_key not in m.PLANS or plan_key == "free":
-        return RedirectResponse("/admin?tool=plan_invalid#adminPlans", status_code=303)
+        return RedirectResponse(f"/admin?tool=plan_invalid#{back}", status_code=303)
     target = m.get_account(int(account_id))
     if not target:
         raise HTTPException(404)
+    requested = any(int(item["account_id"]) == int(account_id) and item["plan_key"] == plan_key
+                    for item in m.pending_plan_requests())
     until = m.grant_plan(int(account_id), plan_key, int(days) if days else None)
     label = m.PLANS[plan_key]["label"]
     ends = f"until {datetime.fromisoformat(until).strftime('%d %B %Y')}" if until else "with no end date"
+    # Given without being asked (a new account promoted from the admin
+    # page): the email says it is a gift, not an approved request.
+    opening = ("Your request was approved." if requested else
+               "Good news: we have upgraded your account, on us.")
     emailed = m.send_transactional_email(
         target["email"], f"Your WarriorIQ plan: {label}",
-        f"Your request was approved. Your account now has the {label} plan {ends}.\n\n"
+        f"{opening} Your account now has the {label} plan {ends}.\n\n"
         "Nothing is charged for it. When it ends, your account goes back to the plan it had before.\n\n"
         f"Open WarriorIQ: {m._public_base(request)}/camp")
     actor = m._account(request)
@@ -324,7 +333,7 @@ def admin_grant_plan(request: Request, account_id: int = Form(...), plan_key: st
         resource_id=str(account_id),
         metadata={"plan": plan_key, "until": until, "by": int(actor["id"]),
                   "email_delivery": "sent" if emailed else "failed"})
-    return RedirectResponse("/admin?tool=plan_granted#adminPlans", status_code=303)
+    return RedirectResponse(f"/admin?tool=plan_granted#{back}", status_code=303)
 
 
 @app.post("/admin/plans/decline", dependencies=[Depends(m.require_csrf)])
@@ -339,7 +348,7 @@ def admin_decline_plan(request: Request, account_id: int = Form(...), plan_key: 
 
 
 @app.post("/admin/plans/end", dependencies=[Depends(m.require_csrf)])
-def admin_end_plan(request: Request, account_id: int = Form(...)):
+def admin_end_plan(request: Request, account_id: int = Form(...), back: str = Form("adminPlans")):
     """Take away a plan given from the admin page, now."""
     if not m._is_admin(request):
         raise HTTPException(404)
@@ -348,7 +357,8 @@ def admin_end_plan(request: Request, account_id: int = Form(...)):
     m.record_security_event("admin_plan_ended", account_id=int(account_id), severity="warning",
                           resource_type="account", resource_id=str(account_id),
                           metadata={"by": int(m._account(request)["id"])})
-    return RedirectResponse("/admin?tool=plan_ended#adminPlans", status_code=303)
+    back = back if back in {"adminPlans", "adminOnboarding", "adminPeople"} else "adminPlans"
+    return RedirectResponse(f"/admin?tool=plan_ended#{back}", status_code=303)
 
 
 @app.post("/admin/reports/{report_id}/resolve", dependencies=[Depends(m.require_csrf)])
