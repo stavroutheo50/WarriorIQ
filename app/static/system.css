@@ -489,6 +489,8 @@ summary:focus-visible,
 .measured-grid article{padding:20px;border:1px solid var(--wiq-line);background:var(--wiq-canvas-raised)}
 .measured-grid h3{margin:0 0 10px;font-size:18px}
 .measured-grid p{margin:0 0 8px;line-height:1.55}
+.measured-value strong{font-size:30px;line-height:1.1}
+.accuracy-section h2{margin:28px 0 8px}
 .measured-grid .plan-price{margin:0;font-size:30px;font-weight:900}
 /* A little air between the upload button and its progress bar (owner, 2026-10-19). */
 #uploadProgress{margin-top:14px}

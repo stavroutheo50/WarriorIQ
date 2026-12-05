@@ -11370,10 +11370,32 @@ def sitemap_xml():
     )
 
 
+# The latest tools/scoreboard.py run on the analysis PC (owner's machine,
+# late November 2026), copied as it printed. Published on /accuracy (owner,
+# 2026-12-05). Change these only from a new scoreboard run - never by hand -
+# and say when the run was. Target for every row: 95%.
+ACCURACY_RUN = "late November 2026"
+ACCURACY_SCOREBOARD = (
+    {"name": "Who is who", "value": "95.2%", "passes": True,
+     "detail": "255 of 268 frames a person marked had the right fighter, and the two fighters were never swapped.",
+     "how": "9 clips, including phone-filmed sparring, each frame marked by a person."},
+    {"name": "Movement", "value": "95.9%", "passes": True,
+     "detail": "Each fighter was in the right place on 257 of 268 marked frames, and moved the right way (toward or away from the opponent) on 123 of 127 clear moves.",
+     "how": "The same 9 clips. Time in the centre is not checked: no ring was marked."},
+    {"name": "Time on the ground (MMA)", "value": "95.9%", "passes": True,
+     "detail": "646 of 674 seconds right, each bout judged by a model fitted without it, and every bout's ground time within 10% of its labels. Who is on top is not measured.",
+     "how": "5 bouts, labelled second by second with AI help and not yet checked by a person."},
+    {"name": "Strikes", "value": "43%", "passes": False,
+     "detail": "43% of counted strikes matched one a person marked, and half of the marked strikes were found. Each fighter's total was within 10% on 10 of 12 totals.",
+     "how": "6 fights where a person marked every strike, 54 strikes. This is why counts are labelled as estimates."},
+)
+
+
 @app.get("/accuracy", response_class=HTMLResponse)
 def accuracy_page(request: Request):
     """The measured accuracy figures, moved off the homepage (walkthrough 2026-10-19)."""
-    return templates.TemplateResponse(request=request, name="accuracy.html", context={"request": request})
+    return templates.TemplateResponse(request=request, name="accuracy.html", context={
+        "request": request, "scoreboard": ACCURACY_SCOREBOARD, "scoreboard_run": ACCURACY_RUN})
 
 
 class RingsidePayload(BaseModel):
