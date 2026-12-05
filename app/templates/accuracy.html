@@ -1,27 +1,20 @@
 {% extends "base.html" %}
-{% block title %}How accurate WarriorIQ is: measured results · WarriorIQ{% endblock %}
-{% block description %}WarriorIQ's accuracy against what people marked: who is who, movement, time on the ground and strike counts, with how each was measured.{% endblock %}
+{% block title %}How accurate WarriorIQ is · WarriorIQ{% endblock %}
+{% block description %}The checks done so far on WarriorIQ's strike counts and measurements, with the numbers.{% endblock %}
 {% block content %}
 {#- Moved off the homepage (walkthrough 2026-10-19): the same measured figures,
     on a page of their own, linked from the homepage FAQ and the guides line. -#}
 <section class="product-section accuracy-section" id="accuracy" aria-labelledby="accuracyTitle">
 <div class="section-intro"><div class="eyebrow">Accuracy</div><h1 id="accuracyTitle">How accurate it is, measured.</h1><p>These are the checks done so far, on small sets of footage. They are findings, not validated accuracy figures, and they are why counts are labelled as estimates.</p></div>
-{#- The scoreboard (owner, 2026-12-05): the latest results against what people
-    marked, from ACCURACY_SCOREBOARD in app/main.py. The older checks follow. -#}
-<h2 id="scoreboardTitle">Latest results, against what people marked</h2>
-<p class="muted">Measured {{ scoreboard_run }}. The target for every part is 95%.</p>
-<div class="measured-grid measured-scoreboard" aria-labelledby="scoreboardTitle">
-  {% for row in scoreboard %}<article><h3>{{ row.name }}</h3><p class="measured-value"><strong>{{ row.value }}</strong> <span class="small muted">{{ 'meets the 95% target' if row.passes else 'below the 95% target' }}</span></p><p>{{ row.detail }}</p><p class="small muted">{{ row.how }}</p></article>{% endfor %}
-  <article><h3>Guard</h3><p class="measured-value"><strong>Not measured</strong></p><p>Not yet checked against hand-labelled clips, so it is marked experimental wherever it appears.</p></article>
-</div>
-<h2>Earlier checks</h2>
 <div class="measured-grid">
   <article><h3>Flagged actions</h3><p>On 178 clips from three reference fights, checked by hand, <strong>about a third</strong> of the actions the report displayed were real strikes.</p></article>
   <article><h3>One labelled bout</h3><p>On a Kick Light bout labelled by a competitor, <strong>11 of 16</strong> counted moments were real strikes, and <strong>6</strong> of those had the right type.</p></article>
   <article><h3>Counted by hand, 9 clips</h3><p>A person marked every strike on 9 short clips (about 8 minutes of fighting, 111 strikes). Each fighter's total was <strong>typically within 2 strikes</strong> of the hand count, and the busier fighter was right on 6 of the 8 clips where the two differed. But only <strong>38%</strong> of the individual counted moments matched a strike the person marked. That is why reports show totals and do not list individual strikes.</p></article>
+  <article><h3>Time on the ground (MMA)</h3><p>On five bouts labelled second by second, each judged by a model fitted on the other four, the ground-time check was right on <strong>646 of 674 seconds</strong>, and every bout's ground time was within 10% of its labels. Who is on top is not measured.</p></article>
   <article><h3>Against official stats</h3><p>On three UFC rounds, strikes thrown while both fighters stood ranged from near the official numbers to about three times them (<strong>29 vs 21, 36 vs 12, 20 vs 17</strong>). In grappling the counts ran three to six times too high.</p></article>
+  <article><h3>Guard</h3><p>Not yet checked against hand-labelled clips, so it is marked <strong>experimental</strong> wherever it appears.</p></article>
 </div>
-<p class="small muted">Strike totals are labelled as estimates on every report for this reason. Movement, centre, pressure and balance come from body position and are not affected; guard stays marked experimental until it is checked. These are small sets of footage, labelled by us: findings, not independent validation. The clips are not public, because they show real people.</p>
+<p class="small muted">Strike totals are labelled as estimates on every report for this reason. Movement, centre, pressure and balance come from body position and are not affected; guard stays marked experimental until it is checked. These are small sets of footage, labelled by us: findings, not independent validation.</p>
 <div class="hero-actions"><a class="btn" href="/scorer">Try the Ringside Scorer</a><a class="btn secondary" href="/">Back to the home page</a></div>
 </section>
 {% endblock %}
