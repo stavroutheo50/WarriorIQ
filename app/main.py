@@ -186,6 +186,7 @@ from app import site_backup
 from app import qa_fighters
 from app import accuracy as accuracy_answers
 from app import fight_summary
+from app.guard_check import is_guard_check
 from app.progress_periods import period_summary
 from core.build_info import ANALYSIS_VERSION, analysis_fingerprint, code_differences, engine_name, release_version, result_check
 from core.orientation import needed_turn, tag_rotation
@@ -6800,7 +6801,7 @@ def remote_worker_dataset_backfill(request: Request):
 
     filled = skipped_no_consent = skipped_no_tracking = already = 0
     for annotation in list_annotations():
-        if is_strike_check(annotation) or is_down_check(annotation):
+        if is_strike_check(annotation) or is_down_check(annotation) or is_guard_check(annotation):
             continue      # one-tap answers, not a technique: never a training label
         if annotation.get("sequence_path"):
             already += 1
@@ -8704,7 +8705,7 @@ def review_evidence_page(request: Request, job_id: str, page: int = 1, mode: str
         return RedirectResponse(f"/select/{job_id}", status_code=303)
     mode = "dataset" if mode == "dataset" else "scorecard"
     all_candidates = _review_candidates(report, mode)
-    annotations = [item for item in get_annotations(job_id) if not is_down_check(item)]
+    annotations = [item for item in get_annotations(job_id) if not is_down_check(item) and not is_guard_check(item)]
     annotation_map = {f"{float(item['event_time']):.3f}": item for item in annotations}
     per_page = 40
     page_count = max(1, math.ceil(len(all_candidates) / per_page))
@@ -8748,7 +8749,7 @@ def complete_evidence_review(
             return RedirectResponse(f"/select/{job_id}", status_code=303)
         candidates = _review_candidates(report, mode)
         reviewed_times = [float(item["event_time"]) for item in get_annotations(job_id)
-                          if not is_down_check(item)]
+                          if not is_down_check(item) and not is_guard_check(item)]
         remaining = [item for item in candidates if not any(abs(float(item["peak_time"]) - value) <= .02 for value in reviewed_times)]
         if remaining:
             raise HTTPException(409, f"Review the remaining {count_of(len(remaining), 'candidate')} before completing the fight.")
@@ -8779,7 +8780,8 @@ def validation_page(request: Request):
     profile_id = _profile_id(request)
     owned_jobs = {fight["job_id"] for fight in list_fights(profile_id)} if profile_id is not None else set()
     annotations = [item for item in list_annotations()
-                   if item["job_id"] in owned_jobs and not is_strike_check(item) and not is_down_check(item)]
+                   if item["job_id"] in owned_jobs and not is_strike_check(item) and not is_down_check(item)
+                   and not is_guard_check(item)]
     dataset = audit_dataset_split(DATASET / "sequences", DATASET / "untouched_test")
     summary = accuracy_summary(annotations)
     end_to_end = assess_end_to_end_validation(end_to_end_metadata(summary))

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Guard check · WarriorIQ{% endblock %}
+{% block content %}
+{#- Guard check (owner, 2026-12-05: "do guard"). The admin says whether the
+    boxed fighter's hands are up by the face on still frames from their own
+    fights; app/guard_check.py picks the frames and scores the answers against
+    the guard reading (core/guard.py). The answers never change a report. -#}
+<header class="archive-hero"><div><div class="eyebrow">Admin · Guard check</div><h1>Are the hands up?</h1><p>Look at the fighter in the yellow box. Hands up means both hands are by the face, guarding the chin. Your answers measure how often WarriorIQ's guard reading is right. They never change a report.</p><p class="small"><a class="text-link" href="/admin#adminAccuracy">Back to admin</a></p></div></header>
+
+<section class="card admin-section" id="guardQuestion" aria-labelledby="guardQuestionTitle">
+  <div class="eyebrow">{{ done }} answered{% if total %} · {{ total - done if total > done else 0 }} left{% endif %}</div>
+  {% if question %}
+  <h2 id="guardQuestionTitle">Fighter {{ question.fighter }} at {{ (question.seconds // 60)|int }}:{{ '%02d'|format((question.seconds % 60)|int) }}</h2>
+  <p class="small muted">{{ question.fight.created_at[:10] }} · {{ question.fight.ruleset }} · {{ question.fight.original_name }}</p>
+  <img class="guard-check-still" src="/admin/guard-check/{{ question.job_id }}/{{ question.fighter }}/{{ question.frame }}.jpg" alt="Still frame with fighter {{ question.fighter }} in a yellow box">
+  <form method="post" action="/admin/guard-check" class="guard-check-answers">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <input type="hidden" name="job_id" value="{{ question.job_id }}">
+    <input type="hidden" name="fighter" value="{{ question.fighter }}">
+    <input type="hidden" name="frame" value="{{ question.frame }}">
+    <button class="btn" type="submit" name="verdict" value="up">Hands up</button>
+    <button class="btn" type="submit" name="verdict" value="down">Hands down</button>
+    <button class="btn secondary" type="submit" name="verdict" value="unclear">Can't tell</button>
+  </form>
+  <p class="small muted">"Can't tell" is right when a hand is hidden, the box is on the wrong person, or the fighter is mid-strike. Those frames are left out of the score.</p>
+  {% elif fights %}
+  <h2 id="guardQuestionTitle">All done</h2>
+  <p>Every frame from your fights has an answer. Analyse another of your own fights to get more.</p>
+  {% else %}
+  <h2 id="guardQuestionTitle">No fights to check</h2>
+  <p>Frames come only from your own finished fights whose video is still stored. Analyse one of your fights first.</p>
+  {% endif %}
+</section>
+
+<section class="card admin-section" id="guardScore" aria-labelledby="guardScoreTitle">
+  <div class="eyebrow">Result so far</div><h2 id="guardScoreTitle">How often the guard reading agrees with you</h2>
+  <div class="admin-tiles admin-tiles-small">
+    <div class="admin-tile"><span>Answered</span><strong>{{ score.answered }}</strong></div>
+    <div class="admin-tile"><span>Hands up</span><strong>{{ score.up }}</strong></div>
+    <div class="admin-tile"><span>Hands down</span><strong>{{ score.down }}</strong></div>
+    <div class="admin-tile"><span>Agrees today</span><strong>{% if score.current.agree is not none %}{{ score.current.agree }}%{% else %}&ndash;{% endif %}</strong></div>
+  </div>
+  {% if score.answered %}<p class="small muted">With today's line ({{ score.line }}): hands up read right {{ score.current.up_right }}, hands down read right {{ score.current.down_right }}. {{ score.unclear }} "can't tell" left out.</p>{% endif %}
+  {% if score.best %}
+  <p>The line that agrees best with your answers is <strong>{{ score.best.line }}</strong>: {{ score.best.agree }}% agree (hands up {{ score.best.up_right }}, hands down {{ score.best.down_right }}).{% if score.best.line != score.line %} Changing it is a change to the analysis, so it needs the analysis computer updated afterwards.{% else %} Today's line is already the best one.{% endif %}</p>
+  {% else %}
+  <p class="small muted">A suggested line needs at least 40 answers, with at least 8 hands up and 8 hands down.</p>
+  {% endif %}
+</section>
+{% endblock %}

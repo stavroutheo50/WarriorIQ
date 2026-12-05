@@ -28,6 +28,7 @@ import time
 from typing import Callable
 
 from core.annotations import accuracy_summary
+from app.guard_check import is_guard_check
 from core.db import is_down_check, is_strike_check, list_annotations
 
 FAMILIES = ("punch", "kick", "knee")
@@ -74,7 +75,8 @@ def corrections(annotations: list[dict]) -> dict:
     core.annotations.accuracy_summary is the tested measure behind the
     validation page; this only runs it over everyone's corrections.
     """
-    full = [item for item in annotations if not is_strike_check(item) and not is_down_check(item)]
+    full = [item for item in annotations
+            if not is_strike_check(item) and not is_down_check(item) and not is_guard_check(item)]
     metrics = accuracy_summary(full)["metrics"] if full else {}
     return {"total": len(full),
             **{name: metrics.get(name, {"correct": 0, "total": 0})

@@ -265,6 +265,7 @@
 {% macro rate(n, total) %}{{ n }} of {{ total }}{% if total >= 20 %} ({{ (100 * n / total)|round(0)|int }}%){% endif %}{% endmacro %}
 <section class="card admin-section" id="adminAccuracy" aria-labelledby="adminAccuracyTitle">
   <div class="eyebrow">Accuracy · from people's answers, not estimated</div><h2 id="adminAccuracyTitle">How often the analysis was right</h2>
+  <p id="adminGuardCheck"><a class="btn secondary" href="/admin/guard-check">Check the guard reading</a> <span class="small muted">Tap "hands up" or "hands down" on still frames from your own fights, to measure the guard figure and tune it.</span></p>
   {% if accuracy %}{% set a = accuracy %}
   <p class="muted">Counted from the answers given on reports and the live page. People answer what caught their eye, so these are not a random sample. A percentage appears from 20 answers up. Refreshed every 5 minutes.</p>
   <h3>Who is who at crossings</h3>

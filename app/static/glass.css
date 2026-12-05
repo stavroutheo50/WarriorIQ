@@ -1358,6 +1358,8 @@ form.is-picking .upload-steps li.is-done b { font-size: 13px; }
 .admin-nav a:hover, .admin-nav a:focus-visible { background: rgba(90, 169, 255, .14); color: var(--wiq-text); }
 .admin-section { scroll-margin-top: 150px; }
 .admin-section h3 { margin: 22px 0 10px; font-size: 17px; }
+.guard-check-still { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; margin: 12px 0; border-radius: 14px; }
+.guard-check-answers { display: flex; flex-wrap: wrap; gap: 10px; }
 .admin-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .admin-tiles-small { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .admin-tile { display: grid; gap: 4px; align-content: start; padding: 14px 16px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 18px; background: rgba(255, 255, 255, .03); }

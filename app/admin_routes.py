@@ -15,12 +15,14 @@ the route table is exactly what it was, in the same order, on any version.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 import app.main as m
-from app import analysis_speed
+from app import analysis_speed, guard_check
+from core import guard
 
 app = m.app
 
@@ -328,6 +330,104 @@ def admin_sample_report(request: Request, job_id: str = Form("")):
                             resource_id=job_id or None)
     return RedirectResponse(f"/admin?tool={'sample_set' if job_id else 'sample_cleared'}#adminSample",
                             status_code=303)
+
+
+# ---- Guard check (owner, 2026-12-05: "do guard") ------------------------------
+# The guard reading has never been checked against a person (core/guard.py
+# HANDS_UP). The admin taps "hands up" or "hands down" on still frames from
+# their own fights; app/guard_check.py picks the frames and scores the answers.
+_GUARD_FIGHTS = 20
+
+
+def _guard_fights(request: Request) -> list[dict]:
+    """The admin's own finished fights whose video and tracking file are both still here."""
+    profile_id = m._profile_id(request)
+    out = []
+    for fight in (m.list_fights(profile_id) if profile_id is not None else []):
+        directory = m.completed_artifact_directory(fight["job_id"])
+        video = fight.get("video_path")
+        if directory is None or not video or not Path(video).is_file():
+            continue
+        tracking = Path(directory) / "tracking.jsonl"
+        if tracking.is_file():
+            out.append({"fight": fight, "tracking": tracking})
+        if len(out) >= _GUARD_FIGHTS:
+            break
+    return out
+
+
+def _guard_question(item: dict, frame: int, fighter: str) -> dict | None:
+    return next((row for row in guard_check.candidates(item["tracking"])
+                 if row["frame"] == int(frame) and row["fighter"] == fighter), None)
+
+
+@app.get("/admin/guard-check", response_class=HTMLResponse)
+def admin_guard_check(request: Request):
+    if not m._is_admin(request):
+        raise HTTPException(404)
+    fights = _guard_fights(request)
+    job_ids = {item["fight"]["job_id"] for item in fights}
+    annotations = [item for item in m.list_annotations() if item["job_id"] in job_ids]
+    done = guard_check.answered(annotations)
+    question, total = None, 0
+    for item in fights:
+        job_id = item["fight"]["job_id"]
+        for row in guard_check.candidates(item["tracking"]):
+            total += 1
+            if question is None and (job_id, round(guard_check.answer_time(row["seconds"], row["fighter"]), 4)) not in done:
+                question = {**row, "job_id": job_id, "fight": item["fight"]}
+    return m.templates.TemplateResponse(request=request, name="admin_guard_check.html", context={
+        "request": request, "question": question, "total": total, "done": len(done),
+        "score": guard_check.score(annotations), "fights": len(fights)})
+
+
+@app.get("/admin/guard-check/{job_id}/{fighter}/{frame}.jpg", include_in_schema=False)
+def admin_guard_still(request: Request, job_id: str, fighter: str, frame: int):
+    """The frame a guard question is asked on, with only that fighter boxed."""
+    if not m._is_admin(request):
+        raise HTTPException(404)
+    m._enforce_rate_limit(request, "guard-still", 120, 300)
+    item = next((item for item in _guard_fights(request) if item["fight"]["job_id"] == job_id), None)
+    row = _guard_question(item, frame, fighter) if item and fighter in ("A", "B") else None
+    if row is None:
+        raise HTTPException(404)
+    job = m.get_job(job_id) or item["fight"]
+    image = m.rotate_frame(m.read_frame(item["fight"]["video_path"], int(frame)), job.get("rotate_clockwise"))
+    if image is None:
+        raise HTTPException(404)
+    x1, y1, x2, y2 = (int(round(v)) for v in row["box"])
+    m.cv2.rectangle(image, (x1, y1), (x2, y2), (90, 220, 255), max(2, round(image.shape[0] / 240)))
+    # Cropped to the boxed fighter with room around them, and enlarged, so
+    # the hands can be judged on a phone (the whole frame left them tiny).
+    height, width = image.shape[:2]
+    pad_x, pad_y = (x2 - x1) * 0.6, (y2 - y1) * 0.25
+    left, right = max(0, int(x1 - pad_x)), min(width, int(x2 + pad_x))
+    top, bottom = max(0, int(y1 - pad_y)), min(height, int(y2 + pad_y))
+    if right - left > 8 and bottom - top > 8:
+        image = image[top:bottom, left:right]
+        if image.shape[0] < 540:
+            grow = 540 / image.shape[0]
+            image = m.cv2.resize(image, (round(image.shape[1] * grow), 540), interpolation=m.cv2.INTER_CUBIC)
+    ok, encoded = m.cv2.imencode(".jpg", image, [int(m.cv2.IMWRITE_JPEG_QUALITY), 85])
+    if not ok:
+        raise HTTPException(404)
+    return Response(content=encoded.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
+@app.post("/admin/guard-check", dependencies=[Depends(m.require_csrf)])
+def admin_guard_answer(request: Request, job_id: str = Form(...), fighter: str = Form(...),
+                       frame: int = Form(...), verdict: str = Form(...)):
+    if not m._is_admin(request):
+        raise HTTPException(404)
+    item = next((item for item in _guard_fights(request) if item["fight"]["job_id"] == job_id), None)
+    row = _guard_question(item, frame, fighter) if item and fighter in ("A", "B") else None
+    if row is None or verdict not in guard_check.VERDICTS:
+        raise HTTPException(400, "Invalid answer")
+    m.save_annotation(job_id, guard_check.answer_time(row["seconds"], fighter), item["fight"].get("ruleset") or "K1",
+                      {"event": "guard", "fighter": fighter, "frame": row["frame"], "reading": row["reading"],
+                       "raw": row["raw"], "line": guard.HANDS_UP, "definition": guard.GUARD_DEFINITION},
+                      {"source": guard_check.SOURCE, "fighter": fighter, "guard": verdict})
+    return RedirectResponse("/admin/guard-check", status_code=303)
 
 
 @app.post("/admin/plans/grant", dependencies=[Depends(m.require_csrf)])
