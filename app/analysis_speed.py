@@ -60,7 +60,8 @@ def summary(outputs: Path, limit: int = 20) -> dict:
                      # Which pose model ran (a TensorRT .engine or the .pt
                      # checkpoint) and at what size: the frame pass's main cost.
                      "model": re.split(r"[\\/]", str(performance.get("pose_model") or ""))[-1],
-                     "imgsz": performance.get("final_imgsz")})
+                     "imgsz": performance.get("final_imgsz"),
+                     "joint_providers": performance.get("joint_model_providers")})
     if not runs:
         return {"runs": 0, "stages": []}
     total = statistics.median(run["total"] for run in runs)
@@ -94,6 +95,9 @@ def summary(outputs: Path, limit: int = 20) -> dict:
                                                  if isinstance(run["imgsz"], (int, float))))
                          if any(isinstance(run["imgsz"], (int, float)) for run in runs) else None),
         "runs": len(runs),
+        # Where the joint model ran on the newest run that says (2026-12-05).
+        "joint_device": next((("GPU" if "CUDAExecutionProvider" in run["joint_providers"] else "CPU")
+                              for run in runs if run["joint_providers"]), None),
         "median_video_seconds": round(statistics.median(run["video"] for run in runs), 1),
         "median_analysis_seconds": round(total, 1),
         "median_ratio": round(statistics.median(run["total"] / run["video"] for run in runs), 2),

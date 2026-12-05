@@ -241,6 +241,7 @@ from core.report import (
 )
 from core.progress_eta import StageEta
 from core.camera_motion import GlobalMotion
+from core.rtm_pose import providers as rtm_providers
 from core.rtm_pose import refine as refine_fighter_pose
 from core.edgetam_recovery import build_recovery
 from core.sam_recovery import SweepInBackground, nearest_guidance, sam_sampling_stride
@@ -2309,6 +2310,11 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
         "quality_mode": quality.mode,
         "pose_model": pose_tracker.model_path,
         "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU",
+        # Where the joint model ran, and the speed-test switches (2026-12-05):
+        # joint refinement was 21 ms a frame on the RTX 5060, twice the pose model.
+        "joint_model_providers": rtm_providers(),
+        "speed_settings": {"fast_camera_motion": SETTINGS.fast_camera_motion,
+                           "batch_joints": SETTINGS.batch_joints},
         # What else was on the card before this run started. See the comment at
         # the top of analyze(): a slow run and a busy card are indistinguishable
         # in every other field here.

@@ -13,7 +13,8 @@ def _write(root, name, total, video, frame_pass):
     (folder / "report.json").write_text(json.dumps({"performance": {
         "stage_seconds": stages, "segment_duration_seconds": video, "analysis_seconds": total,
         "frame_pass_breakdown_per_frame": {"pose_model": frame_pass / 1000, "decode": 0.002},
-        "pose_model": "C:\\WarriorIQ\\models\\yolo26m-pose.pt", "final_imgsz": 640},
+        "pose_model": "C:\\WarriorIQ\\models\\yolo26m-pose.pt", "final_imgsz": 640,
+        "joint_model_providers": ["CPUExecutionProvider"]},
         "tracking": {"backtrack": {"time_split": {"pose": 10.0}}}}))
 
 
@@ -31,6 +32,7 @@ def test_medians_per_stage_longest_first(tmp_path):
     assert result["backtrack_steps_s"] == [{"key": "pose", "value": 10.0}]
     assert result["models"] == [{"name": "yolo26m-pose.pt", "runs": 3, "engine": False}]
     assert result["median_imgsz"] == 640
+    assert result["joint_device"] == "CPU"            # shown on /admin as a problem (2026-12-05)
 
 
 def test_no_reports(tmp_path):

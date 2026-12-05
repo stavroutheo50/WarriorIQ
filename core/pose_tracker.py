@@ -379,6 +379,9 @@ def resolve_pose_engine(configured: str | None = None, gpu_name: str | None = No
 # engine, "pose_engine_<gpu>_640_max1920.engine", reads as plain detection -
 # boxes with no body keypoints (2026-10-06). Every load says pose outright.
 POSE_TASK = "pose"
+# BoT-SORT's camera-motion estimate at a quarter of each side, when
+# SETTINGS.fast_camera_motion is on (Ultralytics' own default is 2).
+FAST_GMC_DOWNSCALE = 4
 
 
 def _own_engine_besides(rejected: str | Path) -> Path | None:
@@ -690,7 +693,8 @@ class PoseTracker:
         runs BoT-SORT's camera-motion estimate (sparse optical flow, on the
         CPU) on a smaller copy of each frame. Unset, nothing about tracking
         changes; it is for an A/B run on the analysis PC with the who-is-who
-        benchmark before it is ever made the default.
+        benchmark before it is ever made the default. WARRIORIQ_FAST_CAMERA_MOTION
+        is the same as an on/off switch (FAST_GMC_DOWNSCALE), for run-speed-test.bat.
         """
         trackers = getattr(getattr(self.model, "predictor", None), "trackers", None)
         if not trackers:
@@ -705,6 +709,8 @@ class PoseTracker:
         if gmc is not None:
             if SETTINGS.gmc_downscale:
                 gmc.downscale = max(1, int(SETTINGS.gmc_downscale))
+            elif SETTINGS.fast_camera_motion:
+                gmc.downscale = FAST_GMC_DOWNSCALE
             apply = gmc.apply
 
             def timed_apply(*args, **kwargs):
