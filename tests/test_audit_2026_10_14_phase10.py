@@ -103,11 +103,14 @@ def test_the_hero_shows_a_real_tracking_example():
 
 
 # --------------------------------------------------------------------- #54
-def test_there_is_no_sample_report():
-    # Owner, 2026-11-02: "no sample reports should exist". Old links go home.
+def test_there_is_no_sample_report_unless_the_owner_picks_a_real_fight():
+    # Owner, 2026-11-02: "no sample reports should exist" (the old one was not
+    # a real fight). Since 2026-12-05 the owner can pick one of their own real
+    # fights on /admin (tests/test_sample_report.py); until then old links
+    # still go home, and the homepage never links to it.
     client = BrowserClient(web.app)
     response = client.get("/sample-report", follow_redirects=False)
-    assert response.status_code == 301 and response.headers["location"] == "/"
+    assert response.status_code == 307 and response.headers["location"] == "/"
     home = client.get("/").text
     assert "/sample-report" not in home and "Sample report" not in home
     assert not (web.ROOT / "app" / "templates" / "sample_report.html").exists()

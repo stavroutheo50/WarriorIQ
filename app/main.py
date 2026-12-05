@@ -66,7 +66,7 @@ from core.csrf import (
     usable_token as usable_csrf_token,
 )
 from core.config import (
-    DATA_ROOT, DATASET, OUTPUTS, ROOT, RULESET_LABELS, RULESET_SHORT, RULESET_SPORTS, SETTINGS, UPLOADS,
+    DATA_ROOT, DATASET, DB_PATH, OUTPUTS, ROOT, RULESET_LABELS, RULESET_SHORT, RULESET_SPORTS, SETTINGS, UPLOADS,
 )
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
@@ -720,25 +720,31 @@ SEARCH_GUIDES = {
         ],
         "related": [("Kickboxing fight analysis", "/kickboxing-fight-analysis"), ("Fight analysis for coaches", "/fight-video-analysis-for-coaches")],
     },
+    # The page for coaches and gyms (owner, 2026-12-05, from the positioning
+    # review: gym plans deserve their own pitch). Every line is something the
+    # product does now; the plans section is added per request from PLANS
+    # (_coach_plans_section), so prices cannot drift from /pricing.
     "fight-video-analysis-for-coaches": {
-        "title": "Fight Video Analysis for Kickboxing Coaches | WarriorIQ",
-        "description": "Use fight video to build evidence-linked coaching priorities, athlete-specific training plans and practical work between kickboxing sessions.",
-        "eyebrow": "For kickboxing coaches",
-        "heading": "Spend review time on the moments that change training.",
-        "intro": "WarriorIQ organises a fight into evidence, measured observations and coaching priorities so coaches can move from a long video to a focused conversation without pretending uncertain detections are facts.",
+        "title": "Fight Video Analysis for Coaches and Gyms | WarriorIQ",
+        "description": "Keep every fighter's fights on one roster, add your own drills and assignments, share reports privately, and onboard junior athletes with guardian approval.",
+        "eyebrow": "For coaches and gyms",
+        "heading": "Every fighter's fights, in one corner.",
+        "intro": "WarriorIQ keeps your team's fights on one roster. Each fight is analysed for both fighters, each athlete gets a training plan from their own rounds, and you add your own drills and assignments on top, without pretending uncertain detections are facts.",
         "sections": [
-            {"title": "From report to session plan", "body": "The focused athlete receives coaching priorities and a training plan derived from that fight's supported weaknesses. The plan is not copied between fighters and should be adapted by the coach to the athlete's level, health and competition calendar.", "items": ["Evidence-linked review moments", "Fighter-specific strengths and priorities", "Practical drill prescriptions", "Saved-fight progress context"]},
-            {"title": "Keep the athlete in context", "body": "Both fighters are followed because pressure, defence and positioning depend on the opponent. The selected athlete receives the detailed report; the opponent remains contextual rather than receiving an unnecessary duplicate plan."},
-            {"title": "Share carefully", "body": "Saved reports are private by default. Supported plans can share time-limited report links on eligible plans, while video permissions and athlete privacy remain the uploader's responsibility."},
+            {"title": "One roster for the team", "body": "Add each fighter once and file every fight under the right one. The squad view shows each fighter's trends, fight by fight, so you can see who is improving and where to spend the next session.", "items": ["A roster of your fighters", "Each fight filed under the right fighter", "Squad view and per-fighter trends", "Saved-fight progress for every athlete"]},
+            {"title": "From report to session plan", "body": "The focused athlete receives coaching priorities and a training plan built from that fight's supported weaknesses. The plan is not copied between fighters, and you adapt it to the athlete's level, health and competition calendar.", "items": ["Evidence-linked review moments", "Fighter-specific strengths and priorities", "Practical drill prescriptions"]},
+            {"title": "Your drills and assignments", "body": "Add your own drills to a fighter's training, next to the ones from their report, and set assignments they work through between sessions. Athletes with their own account can link it to you, so their fights reach you without passing videos around.", "items": ["Your own drills on a fighter's plan", "Assignments between sessions", "Athletes link their accounts to their coach", "Notes and objectives per athlete"]},
+            {"title": "Junior athletes", "body": f"Accounts are open to every age. Under {SETTINGS.minimum_account_age}, a parent or guardian approves the account by email before any fight is uploaded. Footage of junior athletes needs the uploader to hold the rights to it and the parent or guardian's permission, and footage with anyone under 18 in it is never used to train WarriorIQ."},
+            {"title": "Share carefully", "body": "Saved reports are private by default. On Coach and Gym plans you can share time-limited report links; a shared link shows the report summary without the video, the filename or the fighters' names."},
         ],
         "faqs": [
-            {"question": "Can I compare an athlete across fights?", "answer": "Saved analyses can contribute to progress views when the same athlete profile is used and the underlying observations are available."},
+            {"question": "Can I compare an athlete across fights?", "answer": "Yes, when the fights are filed under the same fighter: their progress view follows them fight by fight, as far as each fight's observations allow."},
             {"question": "Will every report contain a scorecard?", "answer": (
                 "No. A scorecard is withheld when both fighters were not analysed or the evidence gates are not met."
                 if feature_is_on("scoring") else
                 "Not yet. Score estimates are coming once strikes can be counted accurately; reports show measured movement, guard, balance and coaching until then.")},
         ],
-        "related": [("Kickboxing fight analysis", "/kickboxing-fight-analysis"), ("Record better analysis footage", "/how-to-record-a-fight-for-analysis")],
+        "related": [("Kickboxing fight analysis", "/kickboxing-fight-analysis"), ("Record better analysis footage", "/how-to-record-a-fight-for-analysis"), ("See the plans", "/pricing")],
     },
     # Muay Thai and MMA (owner's brief, 2026-11-14: SEO pages, limited to what
     # the analysis does). What is not observed comes from core.sport_policy
@@ -1084,6 +1090,19 @@ MOVEMENT_DRILL_PAGES = {
         f"{CIRCLING_LINE * 100:.0f}% of the time they were seen circling."),
 }
 SEARCH_GUIDES.update({slug: _movement_drill_guide(slug, *spec) for slug, spec in MOVEMENT_DRILL_PAGES.items()})
+
+
+def _coach_plans_section() -> dict:
+    """The coach and gym plans on sale, in /pricing's own words (core/payments.py)."""
+    plans = [plan for key, plan in offered_plans().items() if plan.get("audience") == "coach"]
+    starter = PLANS["free"]
+    body = (f"Start free on Starter ({starter['limit_label'].lower()}, no card), then move the team over "
+            "when it is worth it. Every coach plan has the complete report for every fighter.")
+    if not SETTINGS.payments_enabled:
+        body += " Billing is not open yet, so paid plans cannot be bought today."
+    return {"title": "Plans for coaches and gyms", "body": body,
+            "items": [f"{plan['label']}: {plan['price']} {plan['period']}, {plan['limit_label'].lower()}"
+                      for plan in plans]}
 
 
 def common_guide_faqs() -> list[dict]:
@@ -11357,13 +11376,6 @@ def accuracy_page(request: Request):
     return templates.TemplateResponse(request=request, name="accuracy.html", context={"request": request})
 
 
-@app.get("/sample-report", include_in_schema=False)
-def sample_report_page() -> RedirectResponse:
-    """Removed (owner, 2026-11-02: "no sample reports should exist"). Old
-    links and search results land on the homepage instead of a 404."""
-    return RedirectResponse("/", status_code=301)
-
-
 class RingsidePayload(BaseModel):
     ruleset: str
     rounds: list[dict] = []
@@ -11420,6 +11432,10 @@ def search_guide_page(request: Request):
     if page is None:
         raise HTTPException(404)
     base = SETTINGS.public_base_url
+    if slug == "fight-video-analysis-for-coaches":
+        page = {**page, "sections": [*page["sections"], _coach_plans_section()]}
+    if sample_report_job():
+        page = {**page, "related": [*page["related"], ("See a real sample report", "/sample-report")]}
     asked = {item["question"] for item in page["faqs"]}
     page = {**page, "faqs": page["faqs"] + [item for item in common_guide_faqs() if item["question"] not in asked]}
     schema = {
@@ -11556,8 +11572,60 @@ def shared_report(request: Request, token: str):
     return _read_only_report(request, share["job_id"], gone, expires_at=share["expires_at"])
 
 
+# ---- Sample report ------------------------------------------------------------
+#
+# One real report anyone can read without an account (owner, 2026-12-05, from
+# the positioning review). The owner picks one of their own fights on /admin;
+# it is shown as a coach's share link shows a report - the summary only, with
+# no video, filename or names. Nothing is public until the owner picks one.
+# Kept as a small file beside the database, so no table changes for one value.
+
+SAMPLE_REPORT_GONE = "There is no sample report at the moment."
+
+
+def _sample_report_file() -> Path:
+    return DB_PATH.parent / "sample_report.json"
+
+
+def sample_report_job() -> str | None:
+    """The fight shown at /sample-report, while it still exists and is finished."""
+    try:
+        job_id = str(json.loads(_sample_report_file().read_text(encoding="utf-8")).get("job_id") or "")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not job_id or not get_fight(job_id) or completed_artifact_directory(job_id) is None:
+        return None
+    return job_id
+
+
+def set_sample_report(job_id: str | None, account_id: int) -> None:
+    path = _sample_report_file()
+    if not job_id:
+        path.unlink(missing_ok=True)
+        return
+    staged = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    staged.write_text(json.dumps({"job_id": job_id, "set_by": int(account_id),
+                                  "set_at": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
+    staged.replace(path)
+
+
+@app.get("/sample-report", response_class=HTMLResponse, include_in_schema=False)
+def sample_report_page(request: Request):
+    """The sample the owner picked; with none picked, the homepage, as before.
+
+    From 2026-11-02 to 2026-12-05 this address only led home (owner then: "no
+    sample reports should exist" - the old sample was not a real fight). A
+    temporary redirect now, not 301, so browsers do not remember it once a
+    real fight is picked.
+    """
+    job_id = sample_report_job()
+    if not job_id:
+        return RedirectResponse("/", status_code=307)
+    return _read_only_report(request, job_id, SAMPLE_REPORT_GONE, sample=True)
+
+
 def _read_only_report(request: Request, job_id: str, gone: str, *, expires_at: str | None = None,
-                      coach_view: dict | None = None):
+                      coach_view: dict | None = None, sample: bool = False):
     """A report as a coach reads it: a share link's page, or a linked coach's."""
     path = _require_completed_artifact(job_id, "report.json")
     if not path.exists():
@@ -11571,7 +11639,7 @@ def _read_only_report(request: Request, job_id: str, gone: str, *, expires_at: s
         request=request, name="shared.html",
         context={"request": request, "report": report, "expires_at": expires_at,
                  "expires_label": _friendly_date(expires_at) if expires_at else None,
-                 "coach_view": coach_view,
+                 "coach_view": coach_view, "sample": sample,
                  # The same verdicts the athlete's page shows, so a coach sees
                  # no number the athlete was told not to trust.
                  "numbers": _numbers_state(report),
