@@ -52,3 +52,19 @@ def test_unconfirmed_accounts_a_day_in_get_one_reminder_with_a_fresh_link(monkey
 def test_nothing_when_verification_is_not_required(verification):
     _account(30)
     assert web._send_verification_reminders(NOW) == 0
+
+
+@pytest.mark.parametrize("verification", [True], indirect=True)
+def test_the_reminder_asks_for_a_first_fight_only_when_there_is_none(monkeypatch, verification):
+    """Owner's funnel, 2026-12-05: unconfirmed accounts that never uploaded got no first-video email."""
+    no_fight, with_fight = _account(30), _account(30)
+    db.save_fight(f"vr{uuid.uuid4().hex[:8]}", int(with_fight["profile_id"]), "f.mp4", "", "", "sparring", "K1",
+                  "A", {})
+    sent = {}
+    monkeypatch.setattr(web, "send_transactional_email",
+                        lambda to, subject, body: sent.__setitem__(to, body) or True)
+    web._send_verification_reminders(NOW)
+    assert "Analyse your first fight:" in sent[no_fight["email"]] and "/analyze" in sent[no_fight["email"]]
+    assert "Analyse your first fight" not in sent[with_fight["email"]]
+    for body in sent.values():
+        assert body.rstrip().endswith("If you did not create this account, ignore this message.")

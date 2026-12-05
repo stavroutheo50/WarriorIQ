@@ -107,3 +107,27 @@ def test_a_new_account_can_be_given_a_better_plan_from_its_row(admin, monkeypatc
     odd = admin.post("/admin/plans/grant", data={"account_id": account["id"], "plan_key": "athlete_pro",
                                                  "days": "30", "back": "//evil.example"}, follow_redirects=False)
     assert odd.headers["location"].endswith("#adminPlans")
+
+
+def test_a_json_refusal_reaches_the_funnel_with_its_words(monkeypatch):
+    """Owner, 2026-12-05: refusals answered as JSON showed only "HTTP 400" / "HTTP 429"."""
+    from starlette.requests import Request as StarletteRequest
+
+    request = StarletteRequest({"type": "http", "method": "POST", "path": "/", "headers": []})
+    response = web._refusal(request, "Your analysis allowance is used for this period.", 429)
+    assert response.status_code == 429 and request.state.journey_reason.startswith("Your analysis allowance")
+    no_person = web._no_person_refusal(request, "No person was found inside the box.")
+    assert no_person.status_code == 400 and b'"start_anyway":true' in no_person.body
+    assert request.state.journey_reason == "No person was found inside the box."
+    # A refusal built in a middleware is read from its body.
+    assert web._json_detail(web.JSONResponse({"detail": "Too many uploads."}, status_code=429)) == "Too many uploads."
+    assert web._json_detail(web.JSONResponse({"ok": True}, status_code=200)) == ""
+
+
+def test_the_picker_says_at_once_when_a_box_is_too_small():
+    """The same minimum as the server's _validated_fighter_box, said before Start."""
+    page = (web.ROOT / "app" / "templates" / "select.html").read_text(encoding="utf-8") \
+        if hasattr(web, "ROOT") else open("app/templates/select.html", encoding="utf-8").read()
+    assert "Math.max(16,videoWidth*.025),Math.max(32,videoHeight*.1)" in page
+    assert "if(tooSmall(box)){draw();sayTooSmall(true);return}" in page
+    assert "too small in this picture to analyse" in page

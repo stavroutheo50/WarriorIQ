@@ -2912,6 +2912,27 @@ def journey_video_chosen(request: Request) -> Response:
     return Response(status_code=204)
 
 
+def _json_detail(response) -> str:
+    """The "detail" of a JSON refusal built in a middleware (its body is at hand), else ""."""
+    body = getattr(response, "body", None)
+    if not body or response.status_code < 400:
+        return ""
+    try:
+        return str(json.loads(body).get("detail") or "")
+    except (ValueError, AttributeError, TypeError):
+        return ""
+
+
+def _refusal(request: Request, detail: str, status_code: int, **extra) -> JSONResponse:
+    """A JSON refusal whose words reach the admin funnel (owner, 2026-12-05).
+
+    Refusals answered as JSON from a route, rather than raised, were recorded
+    as a bare "HTTP 400" or "HTTP 429" in "Where new accounts stop".
+    """
+    request.state.journey_reason = detail
+    return JSONResponse({"detail": detail, **extra}, status_code=status_code)
+
+
 def _record_journey(account_id: int, event: str, status: int, reason: str) -> None:
     if event in JOURNEY_ONCE and has_security_event(account_id, event):
         return
@@ -3046,7 +3067,8 @@ async def viewer_context(request: Request, call_next):
     if journey:
         try:
             await run_in_threadpool(_record_journey, int(journey_account["id"]), journey, response.status_code,
-                                    str(getattr(request.state, "journey_reason", "") or ""))
+                                    str(getattr(request.state, "journey_reason", "") or "")
+                                    or _json_detail(response))
         except Exception:                                               # noqa: BLE001 - never costs the page
             LOGGER.exception("journey_record_failed")
     response.headers.setdefault("X-Request-ID", request_id)
@@ -4254,7 +4276,8 @@ def _send_verification_email(request: Request, account: dict) -> bool:
     return _send_verification_link(_public_base(request), account)
 
 
-def _send_verification_link(base: str, account: dict, *, reminder: bool = False) -> bool:
+def _send_verification_link(base: str, account: dict, *, reminder: bool = False,
+                            no_fight_yet: bool = False) -> bool:
     """A fresh 24-hour confirmation code and link; ``reminder`` for the next-day nudge.
 
     Owner, 2026-11-29: people did not know an email was coming or what to do
@@ -4272,7 +4295,16 @@ def _send_verification_link(base: str, account: dict, *, reminder: bool = False)
         subject = f"{code} is your WarriorIQ code - one step left"
         body = ("Your WarriorIQ account is not confirmed yet. Until it is, WarriorIQ cannot email you when "
                 f"your fight report is ready.\n\nYour code: {code}\n\nEnter it on WarriorIQ, or open this "
-                f"link:\n\n{verify_url}\n\nBoth work for 24 hours. If you did not create this account, ignore this message.")
+                f"link:\n\n{verify_url}\n\nBoth work for 24 hours.")
+        if no_fight_yet:
+            # The one email an unconfirmed account gets, so it also asks for
+            # the first fight (owner's funnel, 2026-12-05: of six people who
+            # opened the upload page and never chose a video, four had not
+            # confirmed, and the first-video emails go to confirmed addresses only).
+            body += ("\n\nYou have not analysed a fight yet. Any sparring round filmed on a phone works: both "
+                     "fighters in view from head to feet, from one steady angle. Upload it and you get a report "
+                     f"on how both of you moved, and the first thing to fix.\nAnalyse your first fight: {base.rstrip('/')}/analyze")
+        body += "\n\nIf you did not create this account, ignore this message."
     else:
         subject = f"{code} is your WarriorIQ code"
         body = (f"Your WarriorIQ code: {code}\n\nType it on the WarriorIQ page that is open on your screen. "
@@ -4381,7 +4413,8 @@ def _send_verification_reminders(now: datetime) -> int:
         account = get_account(account_id) or {}
         if not account.get("email") or account.get("email_verified_at") or _undeliverable(account):
             continue
-        delivered = _send_verification_link(base, account, reminder=True)
+        delivered = _send_verification_link(base, account, reminder=True,
+                                            no_fight_yet=not list_fights(int(account.get("profile_id") or 0)))
         record_security_event(VERIFY_REMINDER_EVENT, account_id=account_id, resource_type="account",
                               resource_id=str(account_id),
                               metadata={"email_delivery": "sent" if delivered else "unavailable"})
@@ -7046,6 +7079,7 @@ def start(request: Request, job_id: str, payload: StartPayload):
         LOGGER.info("selection_person_check_overridden job=%s boxes=%s", job_id, ",".join(empty))
     elif empty:
         return _no_person_refusal(
+            request,
             f"No person was found inside the {' or the '.join(empty)} box. Draw each box around a "
             "fighter's whole body - WarriorIQ cannot follow a punch bag, a title card or an empty "
             "part of the frame. If the fighters are hard to see here, pick a clearer moment.")
@@ -7145,14 +7179,14 @@ def _apply_trim(job_id: str, job: dict, start: float | None, end: float | None) 
     return {**job, **patch}
 
 
-def _no_person_refusal(message: str) -> JSONResponse:
+def _no_person_refusal(request: Request, message: str) -> JSONResponse:
     """The box-has-nobody refusal, with the way past it when the detector is wrong.
 
     ``start_anyway`` tells the select page to offer "Start anyway", which
     resends with ``confirm_person_in_box``. A plain 400 with ``detail``, so a
     client that does not know the flag still shows the message as before.
     """
-    return JSONResponse({"detail": message, "start_anyway": True}, status_code=400)
+    return _refusal(request, message, 400, start_anyway=True)
 
 
 def _start_solo(request: Request, job_id: str, job: dict, fighter_a_box: list[float],
@@ -7165,6 +7199,7 @@ def _start_solo(request: Request, job_id: str, job: dict, fighter_a_box: list[fl
             LOGGER.info("selection_person_check_overridden job=%s boxes=person", job_id)
         else:
             return _no_person_refusal(
+                request,
                 "No person was found inside the box. Draw it around the whole body of the person "
                 "training - WarriorIQ cannot follow a punch bag, a title card or an empty part of "
                 "the frame.")
@@ -10851,7 +10886,7 @@ async def chunked_upload_begin(request: Request):
             {"detail": "Create a free account or sign in to analyse a fight."},
             status_code=401)
     if hold := _guardian_hold(account):
-        return JSONResponse({"detail": hold}, status_code=403)
+        return _refusal(request, hold, 403)
     account_id = int(account["id"])
     try:
         payload = await request.json()
@@ -10893,20 +10928,19 @@ async def chunked_upload_begin(request: Request):
             # walkthrough, 2026-10-26).
             held = _upload_holding_analysis(request)
             if held:
-                return JSONResponse({"detail": (
+                return _refusal(request, (
                     f"Your analysis is being held by {held['name']}, which is still waiting for you to pick "
                     "the fighters. Pick the fighters to analyse it, or cancel it in your Fight library to "
-                    "upload a different video.")}, status_code=429)
-            return JSONResponse(
-                {"detail": "Your analysis allowance is used for this period. "
-                           "It will reset automatically."}, status_code=429)
+                    "upload a different video."), 429)
+            return _refusal(request, "Your analysis allowance is used for this period. "
+                                     "It will reset automatically.", 429)
         session = await run_in_threadpool(
             begin_chunked, job_id, account_id,
             filename=str(payload.get("filename") or "fight.mp4"),
             declared_bytes=int(payload.get("size") or 0), form=form)
     except UploadCapacityError as exc:
         _unwind_chunked(account_id, job_id, reserved)
-        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+        return _refusal(request, str(exc), exc.status)
     except ChunkedUploadError as exc:
         _unwind_chunked(account_id, job_id, reserved)
         return _chunked_failure(exc)

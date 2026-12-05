@@ -259,7 +259,14 @@ function candidateAt(point){
   tied.sort((a,b)=>dist(a)-dist(b));
   return tied[0];
 }
+// Too small to analyse, said at once (owner's funnel, 2026-12-05): a short
+// drag did nothing, and a tapped fighter far from the camera was refused only
+// after Start. The same minimum the server checks (_validated_fighter_box).
+function minimumBox(){return[Math.max(16,videoWidth*.025),Math.max(32,videoHeight*.1)]}
+function tooSmall(box){const[minW,minH]=minimumBox();return box[2]-box[0]<minW||box[3]-box[1]<minH}
+function sayTooSmall(tapped){const message=tapped?`${solo?'This person':'This fighter'} is too small in this picture to analyse. Pick a moment where they are closer to the camera, or draw the box from head to feet.`:'That box is too small. Drag from the top of the head to the feet, around the whole fighter.';statusBox.textContent=message;statusBox.dataset.state='warning';window.wiqToast?.(message,'error')}
 function lockBox(box){
+  if(tooSmall(box)){draw();sayTooSmall(true);return}
   if(mode==='A_DRAW'){boxA=box;boxADrawn=false;boxB=null;mode=solo?'READY':'B_DRAW';clearPicked('A');clearPicked('B')}else{boxB=box;boxBDrawn=false;mode='READY';clearPicked('B')}
   flashLock();void checkPair();window.WarriorIQMotion?.impact(stage);draw();
 }
@@ -289,7 +296,7 @@ function draw(){
 }
 function pointFromEvent(event,clampToImage=false){const rect=canvas.getBoundingClientRect(),view=imageViewport();let x=event.clientX-rect.left,y=event.clientY-rect.top;const inside=x>=view.left&&x<=view.left+view.width&&y>=view.top&&y<=view.top+view.height;if(!inside&&!clampToImage)return null;x=Math.max(view.left,Math.min(view.left+view.width,x));y=Math.max(view.top,Math.min(view.top+view.height,y));return[x,y]}
 function flashLock(){stage.classList.remove('selection-lock-flash');requestAnimationFrame(()=>stage.classList.add('selection-lock-flash'))}
-function finishSelection(event){if(!dragStart||!tempBox)return;const selected=toVideo(tempBox),minWidth=Math.max(16,videoWidth*.025),minHeight=Math.max(32,videoHeight*.1);const tapped=selected[2]-selected[0]<minWidth&&selected[3]-selected[1]<minHeight?candidateAt(toVideo([...dragStart,...dragStart])):null;if(tapped){dragStart=tempBox=null;lockBox(tapped);return}if(selected[2]-selected[0]>=minWidth&&selected[3]-selected[1]>=minHeight){if(mode==='A_DRAW'){boxA=selected;boxADrawn=true;boxB=null;mode=solo?'READY':'B_DRAW';clearPicked('A');clearPicked('B')}else{boxB=selected;boxBDrawn=true;mode='READY';clearPicked('B')}flashLock();void checkPair();window.WarriorIQMotion?.impact(stage)}dragStart=tempBox=null;pointerPosition=event?pointFromEvent(event,true):pointerPosition;draw()}
+function finishSelection(event){if(!dragStart||!tempBox)return;const selected=toVideo(tempBox),minWidth=Math.max(16,videoWidth*.025),minHeight=Math.max(32,videoHeight*.1);const tapped=selected[2]-selected[0]<minWidth&&selected[3]-selected[1]<minHeight?candidateAt(toVideo([...dragStart,...dragStart])):null;if(tapped){dragStart=tempBox=null;lockBox(tapped);return}if(selected[2]-selected[0]>=minWidth&&selected[3]-selected[1]>=minHeight){if(mode==='A_DRAW'){boxA=selected;boxADrawn=true;boxB=null;mode=solo?'READY':'B_DRAW';clearPicked('A');clearPicked('B')}else{boxB=selected;boxBDrawn=true;mode='READY';clearPicked('B')}flashLock();void checkPair();window.WarriorIQMotion?.impact(stage)}else if(selected[2]-selected[0]>=minWidth*.5||selected[3]-selected[1]>=minHeight*.5){dragStart=tempBox=null;draw();sayTooSmall(false);return}dragStart=tempBox=null;pointerPosition=event?pointFromEvent(event,true):pointerPosition;draw()}
 canvas.onpointerdown=event=>{if(!mode.endsWith('_DRAW'))return;const point=pointFromEvent(event);if(!point)return;event.preventDefault();canvas.setPointerCapture?.(event.pointerId);dragStart=point;pointerPosition=point;tempBox=[...point,...point];draw()};
 canvas.onpointermove=event=>{const point=pointFromEvent(event,Boolean(dragStart));pointerPosition=point;if(dragStart&&point)tempBox=[Math.min(dragStart[0],point[0]),Math.min(dragStart[1],point[1]),Math.max(dragStart[0],point[0]),Math.max(dragStart[1],point[1])];draw()};
 canvas.onpointerup=finishSelection;canvas.onpointercancel=()=>{dragStart=tempBox=null;pointerPosition=null;draw()};canvas.onpointerleave=()=>{if(!dragStart){pointerPosition=null;draw()}};
