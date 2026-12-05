@@ -45,7 +45,7 @@ from authlib.integrations.base_client.errors import OAuthError
 from app.state import (
     AnalysisRunLost, AnalysisStateNotPersisted, claim_next_job, create_job, delete_job,
     analysis_run_directory, completed_artifact_directory, persist_completed_job,
-    finalize_job_from_worker, get_job, list_jobs, prepare_job_run, record_worker_heartbeat,
+    finalize_job_from_worker, get_job, list_jobs, prepare_job_run, record_worker_heartbeat, requeue_failed_run,
     record_worker_refusal, recent_worker_refusal, clear_worker_refusal,
     start_job_run, state_generation, update_job, update_job_for_worker, wake_status, worker_status,
     worker_status_heartbeat_age,
@@ -6962,11 +6962,32 @@ async def remote_worker_complete(
         archive_path.unlink(missing_ok=True)
 
 
+MAX_AUTO_RETRIES = 1
+NO_RETRY_FAILURES = frozenset({"UnreadableVideo", "SeedCheckFailed"})
+
+
 @app.post("/api/worker/jobs/{job_id}/failed", dependencies=[Depends(_require_remote_worker)])
 def remote_worker_failed(request: Request, job_id: str, payload: WorkerFailurePayload):
     _require_remote_worker(request)
     worker_id = _validated_worker_id(payload.worker_id)
     job = _owned_worker_job(job_id, worker_id, payload.analysis_run_id)
+    error_code = str(payload.error_code or "analysis_failed")[:80]
+    # One automatic second try (owner's funnel, 2026-12-05: an analysis that
+    # failed on the PC was never retried, and that person got no report).
+    # Not for a failure that would only happen again: a video the PC cannot
+    # decode, or boxes with nobody in them.
+    if error_code not in NO_RETRY_FAILURES and int(job.get("auto_retries") or 0) < MAX_AUTO_RETRIES:
+        retried = requeue_failed_run(job_id, worker_id, payload.analysis_run_id, {
+            "auto_retries": int(job.get("auto_retries") or 0) + 1,
+            "last_failure_code": error_code,
+            "message": "The analysis hit a problem on our side, so it is starting again by itself. "
+                       "Nothing for you to do.",
+            "wake_requested_at_epoch": None,
+        })
+        if retried:
+            record_worker_heartbeat(worker_id)
+            LOGGER.warning("analysis_auto_retry job=%s code=%s", job_id, error_code)
+            return {"ok": True, "retried": True}
     if job.get("usage_reserved") and job.get("account_id"):
         release_analysis(int(job["account_id"]), job_id)
         update_job(job_id, {"usage_reserved": False})
