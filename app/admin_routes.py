@@ -54,6 +54,8 @@ def admin_page(request: Request, q: str = ""):
                 "onboarding": m.admin_overview.onboarding(m.list_jobs()),
                 # Invite a training partner (core/referrals.py, 2026-12-02).
                 "invites": m.admin_overview.invites(),
+                # The public sample report, picked from the admin's own fights (2026-12-05).
+                "sample": _sample_choices(request),
                 "worker": m.worker_status(),
                 "worker_refusal": m.recent_worker_refusal(),
                 "payments_enabled": m.SETTINGS.payments_enabled,
@@ -110,6 +112,9 @@ _ADMIN_TOOL_RESULTS = {
     "plan_declined": "Request declined. The person's plan was not changed.",
     "plan_ended": "The plan was taken away. The person is back on the plan they pay for, or Starter.",
     "plan_invalid": "Nothing changed: choose a plan and how long it lasts.",
+    "sample_set": "Done. That fight is now the sample report anyone can open at /sample-report.",
+    "sample_cleared": "The sample report was taken down. /sample-report leads to the homepage again.",
+    "sample_invalid": "Nothing changed: pick one of your own finished fights.",
 }
 
 
@@ -292,6 +297,37 @@ def admin_mark_test_account(request: Request, account_id: int, test: str = Form(
 # How long a plan given from the admin page lasts; "" is no end date.
 _PLAN_DURATIONS = [("7", "1 week"), ("14", "2 weeks"), ("30", "1 month"), ("90", "3 months"),
                    ("180", "6 months"), ("365", "1 year"), ("", "No end date")]
+
+
+def _sample_choices(request: Request) -> dict:
+    """The fight shown at /sample-report, and the admin's own finished fights to pick from."""
+    profile_id = m._profile_id(request)
+    fights = [fight for fight in (m.list_fights(profile_id) if profile_id is not None else [])
+              if m.completed_artifact_directory(fight["job_id"]) is not None][:20]
+    return {"current": m.sample_report_job(), "fights": fights}
+
+
+@app.post("/admin/sample-report", dependencies=[Depends(m.require_csrf)])
+def admin_sample_report(request: Request, job_id: str = Form("")):
+    """Show one of the admin's own fights at /sample-report, or stop showing one.
+
+    Only a fight the signed-in admin uploaded: making someone else's fight
+    public is not this page's decision to take.
+    """
+    if not m._is_admin(request):
+        raise HTTPException(404)
+    account = m._account(request)
+    job_id = job_id.strip()
+    if job_id:
+        fight = m.get_fight(job_id)
+        if (not fight or int(fight["profile_id"]) != int(account["profile_id"])
+                or m.completed_artifact_directory(job_id) is None):
+            return RedirectResponse("/admin?tool=sample_invalid#adminSample", status_code=303)
+    m.set_sample_report(job_id or None, int(account["id"]))
+    m.record_security_event("admin_sample_report", account_id=int(account["id"]), resource_type="fight",
+                            resource_id=job_id or None)
+    return RedirectResponse(f"/admin?tool={'sample_set' if job_id else 'sample_cleared'}#adminSample",
+                            status_code=303)
 
 
 @app.post("/admin/plans/grant", dependencies=[Depends(m.require_csrf)])

@@ -120,6 +120,21 @@
   </tbody></table></div>
   {% else %}<p class="muted">Nobody has joined with an invite link yet.</p>{% endif %}
 </section>
+{#- The public sample report (owner, 2026-12-05): one of the admin's own fights, shown at /sample-report without its video or names. -#}
+{% set smp = overview.sample %}
+<section class="card admin-section" id="adminSample" aria-labelledby="adminSampleTitle">
+  <div class="eyebrow">Sample report</div><h2 id="adminSampleTitle">Which fight do visitors see as the sample?</h2>
+  {% if request.query_params.get('tool', '').startswith('sample_') and tool_result %}<p class="notice {{ 'bad' if request.query_params.get('tool') == 'sample_invalid' else 'good' }}" role="status">{{ tool_result }}</p>{% endif %}
+  <p class="muted">Anyone can open <a class="text-link" href="/sample-report">/sample-report</a> without an account. It shows the report summary only: no video, no file name, and the fighters are called Fighter A and Fighter B. Only your own fights can be picked.</p>
+  {% if smp.current %}{% set shown = smp.fights|selectattr('job_id', 'equalto', smp.current)|first %}<p>Showing now: <strong>{% if shown %}{{ shown.created_at[:10] }} · {{ shown.ruleset }} · {{ shown.original_name }}{% else %}{{ smp.current }}{% endif %}</strong>. <a class="text-link" href="/sample-report">Open it</a></p>{% else %}<p>No sample is showing, so /sample-report leads to the homepage.</p>{% endif %}
+  {% if smp.fights %}<form method="post" action="/admin/sample-report" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+    <label for="sampleFight">Your finished fights</label>
+    <select id="sampleFight" name="job_id">{% for fight in smp.fights %}<option value="{{ fight.job_id }}"{% if fight.job_id == smp.current %} selected{% endif %}>{{ fight.created_at[:10] }} · {{ fight.ruleset }}{% if fight.fighter_name %} · {{ fight.fighter_name }}{% endif %} · {{ fight.original_name }}</option>{% endfor %}</select>
+    <button class="btn" type="submit">Use as the sample</button>
+  </form>{% else %}<p class="muted">You have no finished fights on this account yet.</p>{% endif %}
+  {% if smp.current %}<form method="post" action="/admin/sample-report"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="job_id" value=""><button class="btn secondary" type="submit">Take the sample down</button></form>{% endif %}
+</section>
 <section class="card admin-section" id="adminPeople" aria-labelledby="adminPeopleTitle">
   <div class="eyebrow">People</div><h2 id="adminPeopleTitle">Accounts</h2>
   <div class="admin-tiles admin-tiles-small">
