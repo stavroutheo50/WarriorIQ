@@ -282,7 +282,42 @@ def list_jobs() -> list[tuple[str, dict]]:
 def prepare_job_run(job_id: str, patch: dict) -> str:
     """Queue a clean analysis generation without retaining prior run output."""
     analysis_run_id = uuid.uuid4().hex
-    reset = {
+    reset = {**_queued_reset(analysis_run_id), **patch}
+    # A detached worker discovers queued work only through this file. If it
+    # cannot be written the analysis would sit at "Queued" forever, so fail the
+    # request instead of stranding the fight silently.
+    if not update_job(job_id, reset):
+        raise AnalysisStateNotPersisted(f"Queued analysis {job_id} could not be persisted for a worker to claim")
+    return analysis_run_id
+
+
+def requeue_failed_run(job_id: str, worker_id: str, analysis_run_id: str, patch: dict) -> str | None:
+    """Queue a fresh generation in place of the failed one this worker owns (owner, 2026-12-05).
+
+    The same clean start as prepare_job_run, but only while ``worker_id`` still
+    owns ``analysis_run_id``: a late report about an older run changes nothing.
+    The old run id stops matching, so anything it still sends is refused.
+    Returns the new run id, or None when the run was no longer this worker's.
+    """
+    with _job_lock(job_id):
+        job = _read_session(job_id)
+        if (
+            not job
+            or job.get("status") != "running"
+            or job.get("worker_id") != worker_id
+            or job.get("analysis_run_id") != analysis_run_id
+        ):
+            return None
+        new_run_id = uuid.uuid4().hex
+        job.update({**_queued_reset(new_run_id), **patch})
+        job["updated_at_epoch"] = time.time()
+        _remember(job_id, job)
+        return new_run_id if _write_session(job_id, job) else None
+
+
+def _queued_reset(analysis_run_id: str) -> dict:
+    """Everything a queued generation starts from."""
+    return {
         "status": "queued",
         "percent": 0.0,
         "message": "Queued for fight analysis",
@@ -311,14 +346,7 @@ def prepare_job_run(job_id: str, patch: dict) -> str:
         "artifacts_run_id": None,
         "history_saved": None,
         "artifact_isolation_version": 1,
-        **patch,
     }
-    # A detached worker discovers queued work only through this file. If it
-    # cannot be written the analysis would sit at "Queued" forever, so fail the
-    # request instead of stranding the fight silently.
-    if not update_job(job_id, reset):
-        raise AnalysisStateNotPersisted(f"Queued analysis {job_id} could not be persisted for a worker to claim")
-    return analysis_run_id
 
 
 def start_job_run(job_id: str, worker_id: str, analysis_run_id: str) -> bool:
