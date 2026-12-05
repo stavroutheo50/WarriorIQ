@@ -1442,3 +1442,39 @@ form.is-picking .upload-steps li.is-done b { font-size: 13px; }
 .admin-person form { margin-top: 12px; }
 .admin-plan-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
 .admin-plan-form .field { margin: 0; min-width: 160px; }
+
+/* The fight in one screen, at the top of the report (app/fight_summary.py,
+   2026-12-05): one panel in the style of a broadcast stat graphic - the
+   parts won as a scoreline, then a quiet row per part, the edge in colour. */
+.fight-summary { margin: 18px 0 24px; padding: clamp(20px, 3vw, 32px); border-radius: 24px;
+  border: 1px solid var(--glass-edge-side); border-top-color: var(--glass-edge-top);
+  background: var(--glass-fill); box-shadow: var(--glass-shine), var(--glass-shadow); }
+.fs-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.fs-name { font-size: clamp(14px, 1.8vw, 20px); font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+.fs-name.stat-b { text-align: right; }
+.fs-tally { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.fs-eyebrow { color: var(--glass-text-faint); font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
+.fs-tally strong { display: flex; align-items: baseline; gap: 14px; font-size: clamp(40px, 6vw, 60px); font-weight: 900; line-height: 1; letter-spacing: -.03em; }
+.fs-tally strong i { font-style: normal; color: var(--glass-text-faint); font-weight: 500; }
+.fight-summary h2.fs-verdict { margin: 14px auto 22px; max-width: 640px; text-align: center; color: var(--glass-text-faint); font-size: 15px; font-weight: 500; line-height: 1.5; letter-spacing: 0; }
+.fs-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 40px; margin: 0; }
+.fs-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; gap: 6px 10px; padding: 12px 0; border-top: 1px solid rgba(255, 255, 255, .07); }
+.fs-row dd { margin: 0; }
+.fs-row dt { text-align: center; color: var(--wiq-text); font-size: 14px; font-weight: 600; }
+.fs-row dt small { color: var(--glass-text-faint); font-size: 12px; font-weight: 500; }
+.fs-val { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fs-val-b { text-align: right; }
+/* The side that had the edge stays bright; the other and an even part step back. */
+.fs-row.is-a .fs-val-b, .fs-row.is-b .fs-val-a, .fs-row.is-even .fs-val { opacity: .45; }
+.fs-split { grid-column: 1 / -1; display: flex; justify-content: center; gap: 3px; height: 4px; }
+.fs-split i { display: block; height: 100%; max-width: 50%; width: var(--share); border-radius: 2px; background: rgba(255, 255, 255, .12); }
+.fs-split-a { transform-origin: right; } .fs-split-b { transform-origin: left; }
+.fs-row.is-a .fs-split-a { background: linear-gradient(90deg, rgba(140, 194, 255, .4), rgba(140, 194, 255, 1)); }
+.fs-row.is-b .fs-split-b { background: linear-gradient(90deg, var(--wiq-b), rgba(255, 100, 112, .4)); }
+.fs-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px 28px; margin: 22px 0 0; padding: 18px 0 0; border-top: 1px solid rgba(255, 255, 255, .07); list-style: none; }
+.fs-keys li { display: flex; flex-direction: column; gap: 4px; }
+.fs-keys span { color: var(--glass-text-faint); font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.fs-keys a { color: var(--wiq-text); font-size: 15px; font-weight: 700; text-decoration: none; }
+.fs-keys a:hover { text-decoration: underline; }
+.fs-more { display: inline-block; margin-top: 18px; color: var(--glass-text-faint); font-size: 14px; font-weight: 600; text-decoration: none; }
+.fs-more:hover { color: var(--wiq-text); }

@@ -185,6 +185,7 @@ from core.share_pose import best_pose
 from app import site_backup
 from app import qa_fighters
 from app import accuracy as accuracy_answers
+from app import fight_summary
 from app.progress_periods import period_summary
 from core.build_info import ANALYSIS_VERSION, analysis_fingerprint, code_differences, engine_name, release_version, result_check
 from core.orientation import needed_turn, tag_rotation
@@ -482,6 +483,9 @@ def _sender_address() -> str:
 templates.env.globals["sender_address"] = _sender_address
 templates.env.globals["scout"] = scout
 templates.env.globals["did_well"] = did_well
+# The fight in one screen at the top of the report (app/fight_summary.py, 2026-12-05).
+templates.env.globals["fight_summary"] = fight_summary.build
+templates.env.globals["fight_summary_headline"] = fight_summary.headline
 # Missing measurements, each reason once (core/metric_catalog.py).
 templates.env.globals["evidence_limitations"] = evidence_limitations
 # What is switched on, for every page that describes the product

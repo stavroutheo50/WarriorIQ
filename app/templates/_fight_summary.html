@@ -1,0 +1,41 @@
+{#- The fight in one screen (owner, 2026-12-05: competitors' reports are "way
+    more summed up"; the first version, six bordered cards, was "unaesthetic",
+    so this is one broadcast-style panel). Every value is a row of the stat
+    sheet below (app/fight_summary.py reads core/stat_sheet.py), with its
+    estimate or experimental label; this only says who had the edge where. -#}
+{% set summary = fight_summary(stat_sheet) if stat_sheet and not identity_failed and numbers.state == 'ok' else none %}
+{% if summary %}
+{% set sum_focus = report.video.focus_fighter|default(report.video.analysis_target, true) %}{% set sum_focus = sum_focus if sum_focus in ['A', 'B'] else 'A' %}
+{% set sum_ff = fix_first(report, sum_focus, training_items=report_access.training_items) %}
+{% set sum_dw = did_well(report, sum_focus) if report_access.report_tier != 'compact' else none %}
+{% set sum_sc = scout(report, sum_focus) %}
+<section class="fight-summary" id="fightSummary" aria-labelledby="fightSummaryTitle">
+  <header class="fs-head">
+    <span class="fs-name stat-a">{{ names.A }}</span>
+    <div class="fs-tally">
+      <span class="fs-eyebrow">Parts won</span>
+      <strong class="wiq-num"><span class="stat-a">{{ summary.count.A }}</span><i aria-hidden="true">&ndash;</i><span class="stat-b">{{ summary.count.B }}</span></strong>
+    </div>
+    <span class="fs-name stat-b">{{ names.B }}</span>
+  </header>
+  <h2 id="fightSummaryTitle" class="fs-verdict">{{ fight_summary_headline(summary, names) }}</h2>
+  <dl class="fs-rows">
+    {% for part in summary.parts %}
+    <div class="fs-row{% if part.edge == 'A' %} is-a{% elif part.edge == 'B' %} is-b{% else %} is-even{% endif %}">
+      <dd class="fs-val fs-val-a stat-a wiq-num">{{ part.a_text }}</dd>
+      <dt>{{ part.title }}{% if part.note %} <small>{{ part.note }}</small>{% endif %}<span class="visually-hidden">: {% if part.edge %}{{ names.get(part.edge, 'Fighter ' ~ part.edge) }} {{ part.meaning }}{% else %}even{% endif %}</span></dt>
+      <dd class="fs-val fs-val-b stat-b wiq-num">{{ part.b_text }}</dd>
+      <dd class="fs-split" aria-hidden="true"><i class="fs-split-a" style="--share: {{ part.share_a }}%"></i><i class="fs-split-b" style="--share: {{ 100 - part.share_a }}%"></i></dd>
+    </div>
+    {% endfor %}
+  </dl>
+  {% if sum_ff or sum_dw or (sum_sc and sum_sc.openings) %}
+  <ul class="fs-keys">
+    {% if sum_ff %}<li><span>Fix this first</span><a href="#fix-first">{{ sum_ff.title }}</a></li>{% endif %}
+    {% if sum_dw %}<li><span>You did well</span><a href="#did-well">{{ sum_dw.title }}</a></li>{% endif %}
+    {% if sum_sc and sum_sc.openings %}<li><span>{{ names.get(sum_sc.opponent, 'Fighter ' ~ sum_sc.opponent) }} was open</span><a href="#scout">{{ sum_sc.openings[0].title }}</a></li>{% endif %}
+  </ul>
+  {% endif %}
+  <a class="fs-more" href="#statSheet">Every number, side by side &rarr;</a>
+</section>
+{% endif %}
