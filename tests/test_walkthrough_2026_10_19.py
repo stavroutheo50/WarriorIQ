@@ -140,9 +140,8 @@ def test_the_homepage_is_shorter_and_accuracy_has_its_own_page():
     assert home.count("<section") <= 9
     for gone in ("Your next round starts here.", "Evidence before claims.", 'id="accuracy"'):
         assert gone not in home
-    accuracy = BrowserClient(web.app).get("/accuracy")
-    assert accuracy.status_code == 200 and "11 of 16" in accuracy.text
-    assert accuracy.text.count("<h1") == 1
+    # /accuracy itself was removed on the owner's word (2026-12-05).
+    assert BrowserClient(web.app).get("/accuracy", follow_redirects=False).status_code == 301
 
 
 # ------------------------------------------------------------- 16 17 18

@@ -186,3 +186,13 @@ def test_a_box_drawn_on_neither_fighter_still_counts_as_a_correction():
     question = QUESTIONS[0]
     (anchor,) = web._identity_anchors([question], {"60": [120.0, 20.0, 180.0, 150.0]})
     assert anchor["swapped"] and anchor["a_box"] == [120.0, 20.0, 180.0, 150.0]
+
+
+def test_the_report_no_longer_asks_who_is_who():
+    """Owner, 2026-12-05: the panel took up almost the whole screen."""
+    from tests_support import render_result
+
+    page = render_result(crossing_questions=[{"ask_frame": 120, "ask_seconds": 4.0, "reason": "crossing"}],
+                         identity_answers={}, drawn_corrections={})
+    for gone in ('id="whoCheck"', "Check who is who", "Fix who is who", "/crossing/120.jpg"):
+        assert gone not in page

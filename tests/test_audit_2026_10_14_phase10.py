@@ -119,13 +119,15 @@ def test_there_is_no_sample_report_unless_the_owner_picks_a_real_fight():
 # --------------------------------------------------------------------- #55
 def test_the_homepage_has_the_new_sections():
     page = BrowserClient(web.app).get("/").text
-    for anchor in ('id="what-is-measured"', 'class="product-section faq', 'href="/accuracy"'):
+    for anchor in ('id="what-is-measured"', 'class="product-section faq'):
         assert anchor in page, anchor
     for sport in ("Kickboxing", "Boxing", "Muay Thai", "Taekwondo", "MMA"):
         assert f"<h3>{sport}</h3>" in page
     assert "about a third" not in page                     # moved to /accuracy (2026-10-19)
-    accuracy = BrowserClient(web.app).get("/accuracy").text
-    assert "about a third" in accuracy and "11 of 16" in accuracy
+    # The accuracy page was removed (owner, 2026-12-05); old links go home.
+    assert 'href="/accuracy"' not in page
+    gone = BrowserClient(web.app).get("/accuracy", follow_redirects=False)
+    assert gone.status_code == 301 and gone.headers["location"] == "/"
     # The plans block left the home page in the 2026-11-25 redesign (owner
     # approved design G); prices live on /pricing, linked from the menu.
     assert 'id="plans"' not in page
