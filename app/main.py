@@ -832,7 +832,7 @@ SEARCH_GUIDES = {
         "sections": [
             {"title": "Both fighters, the whole round", "body": "Tap each fighter once. WarriorIQ keeps track of who is who through exchanges and clinches, and when it cannot be sure it asks you to point them out again instead of guessing.", "items": ["Movement, ring-centre time and distance", "Pressure: who walks forward and who gets backed up", "Guard (experimental) and balance after you throw", "A skeleton replay drawn from the real tracking", "A four-week training plan from your own numbers"]},
             {"title": "Built for your sport's rules", "body": "Kickboxing (K-1, Low Kick, Kick Light, Point Fighting), boxing, Muay Thai, taekwondo (World Taekwondo and ITF) and MMA. Each report says what that sport's video can and cannot show."},
-            {"title": "Honest about accuracy", "body": "The measurements are checked against hand-marked footage, and the accuracy page shows the results, including where the analysis is still rough. Strike counts are labelled as estimates wherever they appear."},
+            {"title": "Honest about accuracy", "body": "The measurements are checked against hand-marked footage. Strike counts are labelled as estimates wherever they appear, and anything the video cannot support is left out of the report."},
             {"title": "Free to start", "body": f"A free account gives one analysis a day, with no card. Your videos stay private and are deleted after {SETTINGS.saved_video_retention_days} days unless you choose otherwise."},
         ],
         "faqs": [
@@ -2774,7 +2774,7 @@ STATIC_PUBLIC_PAGES = frozenset({
     "/", "/legal", "/terms", "/cookies", "/acceptable-use", "/refunds", "/video-upload-policy",
     "/sports-medical-disclaimer", "/eula", "/dmca", "/accessibility", "/ai-transparency", "/security",
     "/subprocessors", "/contact", "/kickboxing-fight-analysis", "/k1-fight-analysis",
-    "/fight-video-analysis-for-coaches", "/how-to-record-a-fight-for-analysis", "/accuracy",
+    "/fight-video-analysis-for-coaches", "/how-to-record-a-fight-for-analysis",
 })
 STATIC_PUBLIC_MAX_AGE = 300
 
@@ -11370,10 +11370,11 @@ def sitemap_xml():
     )
 
 
-@app.get("/accuracy", response_class=HTMLResponse)
-def accuracy_page(request: Request):
-    """The measured accuracy figures, moved off the homepage (walkthrough 2026-10-19)."""
-    return templates.TemplateResponse(request=request, name="accuracy.html", context={"request": request})
+@app.get("/accuracy", include_in_schema=False)
+def accuracy_page() -> RedirectResponse:
+    """Removed (owner, 2026-12-05: "Accuracy page. We don't want it."). Old
+    links and search results land on the homepage instead of a 404."""
+    return RedirectResponse("/", status_code=301)
 
 
 class RingsidePayload(BaseModel):
