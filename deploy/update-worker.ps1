@@ -49,6 +49,23 @@ if (Test-Path (Join-Path $root '.git')) {
         if ($LASTEXITCODE -ne 0) { throw 'git stash failed - nothing was changed.' }
         Write-Host 'Files changed in this folder were put aside with git stash (see: git stash list).'
     }
+    # The worker copies new core files from the website by itself
+    # (worker.py _sync_analysis_code), so a file GitHub main has just added can
+    # already be here, untracked - and git then refuses to merge (2026-12-06:
+    # core/bounces.py and core/referrals.py). Those copies are the same code;
+    # move them aside, never delete them, and let git put main's in place.
+    $incoming = @(git -C $root ls-tree -r --name-only origin/main)
+    $untracked = @(git -C $root ls-files --others --exclude-standard)
+    $clashing = @($untracked | Where-Object { $incoming -contains $_ })
+    if ($clashing.Count -gt 0) {
+        $aside = Join-Path $root ("logs\update-moved-aside-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        foreach ($file in $clashing) {
+            $target = Join-Path $aside $file
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Move-Item -LiteralPath (Join-Path $root $file) -Destination $target -Force
+        }
+        Write-Host "Moved $($clashing.Count) file(s) the worker had already copied to $aside, so GitHub's copy can go in."
+    }
     git -C $root merge --ff-only --quiet origin/main
     if ($LASTEXITCODE -ne 0) { throw 'git could not move this folder to GitHub main - send the lines above to whoever maintains WarriorIQ.' }
     $commit = git -C $root rev-parse --short HEAD

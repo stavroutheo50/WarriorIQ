@@ -136,3 +136,12 @@ def test_the_six_numbers_say_good_or_bad_only_from_the_catalogue():
     assert BY_KEY["guard_index"].reading(0.70)["standing"] == "doing_well"
     assert BY_KEY["ring_center_control"].reading(0.77)["standing"] == "no_reference"
     assert "Style, not a score" in page and "numbers.state != 'unverified'" in page
+
+
+def test_update_worker_moves_aside_files_the_worker_already_copied():
+    """2026-12-06: the worker had synced core/bounces.py and core/referrals.py
+    from the site, untracked, and git refused to merge main over them."""
+    script = (ROOT / "deploy" / "update-worker.ps1").read_text(encoding="utf-8")
+    moved = script.index("ls-files --others --exclude-standard")
+    assert moved < script.index("git -C $root merge --ff-only --quiet origin/main")
+    assert "Move-Item" in script[moved:] and "Remove-Item -LiteralPath (Join-Path $root $file)" not in script
