@@ -99,3 +99,29 @@ def test_both_speed_switches_are_off_by_default():
     from core.config import Settings
     settings = Settings()
     assert settings.fast_camera_motion is False and settings.batch_joints is False
+
+
+def test_a_new_camera_motion_size_still_measures_camera_motion(monkeypatch):
+    """2026-12-06: the switch changed the size after the tracker had kept its
+    first frame, so optical flow failed on every frame and camera motion was
+    never corrected. The real GMC must keep working after the change."""
+    import numpy as np
+    from ultralytics.trackers.utils.gmc import GMC
+
+    rng = np.random.default_rng(0)
+    scene = (rng.random((520, 680)) * 255).astype(np.uint8)
+    scene = np.dstack([scene] * 3)
+
+    def frame(shift):
+        return np.ascontiguousarray(scene[20:500, 20 + shift:660 + shift])
+
+    gmc = GMC(method="sparseOptFlow", downscale=2)
+    gmc.apply(frame(0))                               # first frame, before instrumenting
+    owner = _owner(monkeypatch)
+    owner.model.predictor.trackers[0].gmc = gmc
+    monkeypatch.setattr(pose_tracker, "SETTINGS", replace(pose_tracker.SETTINGS, fast_camera_motion=True))
+    owner._instrument_tracker()
+    assert gmc.downscale == pose_tracker.FAST_GMC_DOWNSCALE
+    gmc.apply(frame(0))
+    warp = gmc.apply(frame(8))                        # would raise on a size mismatch
+    assert abs(warp[0, 2] + 8) < 2                    # the 8-pixel camera move is found

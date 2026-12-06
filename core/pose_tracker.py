@@ -707,10 +707,21 @@ class PoseTracker:
         self.timing.setdefault("camera_motion", 0.0)
         gmc = getattr(tracker, "gmc", None)
         if gmc is not None:
+            wanted = gmc.downscale
             if SETTINGS.gmc_downscale:
-                gmc.downscale = max(1, int(SETTINGS.gmc_downscale))
+                wanted = max(1, int(SETTINGS.gmc_downscale))
             elif SETTINGS.fast_camera_motion:
-                gmc.downscale = FAST_GMC_DOWNSCALE
+                wanted = FAST_GMC_DOWNSCALE
+            if wanted != gmc.downscale:
+                gmc.downscale = wanted
+                # The tracker has already kept the first frame at the old
+                # size; without a reset every later frame is a different
+                # size, optical flow fails on each one and BoT-SORT quietly
+                # runs with no camera-motion correction at all (2026-12-06
+                # speed test: thousands of "GMC failed" warnings).
+                reset = getattr(gmc, "reset_params", None)
+                if callable(reset):
+                    reset()
             apply = gmc.apply
 
             def timed_apply(*args, **kwargs):
