@@ -143,6 +143,9 @@ class QualityController:
         # gap is the only warning anything gets - see plan_for_budget.
         self.budget_cost_planned: float | None = None
         self.budget_cost_observed: float | None = None
+        # The share of the video's length the plan aimed at (1.0 unless the
+        # shorter-wait switch is on).
+        self.budget_fraction = 1.0
         # Which card this is, for the stored profile's key: the same footage
         # costs a different amount on different hardware, and a profile shared
         # between them would plan from somebody else's machine.
@@ -263,7 +266,8 @@ class QualityController:
         # it (overhead_seconds), and the report still has to be built after.
         # Planning the frame pass against the full video length is how a 2:40
         # fight took 2:54 while this said "on_track".
-        remaining_budget = (segment_duration - elapsed_seconds - max(0.0, overhead_seconds)
+        self.budget_fraction = budget_fraction()
+        remaining_budget = (segment_duration * self.budget_fraction - elapsed_seconds - max(0.0, overhead_seconds)
                             - (REPORT_RESERVE_SECONDS if overhead_seconds > 0 else 0.0))
         if remaining_video <= 0:
             self.budget_reason = "already_finished"
@@ -342,6 +346,16 @@ class QualityController:
 # Kept back from the analysis budget for building and saving the report after
 # the last frame.
 REPORT_RESERVE_SECONDS = 2.0
+# The share of the video's length the analysis is planned to take when
+# SETTINGS.shorter_wait is on (see core/config.py).
+SHORTER_WAIT_FRACTION = 0.6
+
+
+def budget_fraction() -> float:
+    """The share of the video's length the frame pass is planned to fit in."""
+    if SETTINGS.budget_fraction is not None:
+        return min(1.0, max(0.25, float(SETTINGS.budget_fraction)))
+    return SHORTER_WAIT_FRACTION if SETTINGS.shorter_wait else 1.0
 
 
 def resolve_pose_engine(configured: str | None = None, gpu_name: str | None = None) -> Path:

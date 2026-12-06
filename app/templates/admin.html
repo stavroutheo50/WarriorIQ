@@ -15,7 +15,7 @@
 {% set o = overview %}
 <header class="archive-hero"><div><div class="eyebrow">Restricted administration</div><h1>WarriorIQ control room.</h1><p>Only explicitly configured administrator emails can enter. Every visit and action is logged.</p><p class="small muted">Website release {{ release }} · analysis mode {{ o.worker_mode }} · payments {{ 'on' if o.payments_enabled else 'off' }}</p></div></header>
 
-<nav class="admin-nav" aria-label="Admin sections"><a href="#adminOverview">Overview</a><a href="#adminAnalysis">Analysis</a><a href="#adminPeople">People</a><a href="#adminPlans">Plans</a><a href="#adminEmail">Email</a><a href="#adminFights">Fights</a><a href="#adminAccuracy">Accuracy</a><a href="#adminTraffic">Traffic</a><a href="#adminSafety">Safety</a><a href="#adminTools">Tools</a></nav>
+<nav class="admin-nav" aria-label="Admin sections"><a href="#adminOverview">Overview</a><a href="#adminAnalysis">Analysis</a><a href="#adminOnboarding">New accounts</a><a href="#adminPeople">People</a><a href="#adminPlans">Plans</a><a href="#adminEmail">Email</a><a href="#adminFights">Fights</a><a href="#adminAccuracy">Accuracy</a><a href="#adminTraffic">Traffic</a><a href="#adminSpeed">Speed</a><a href="#adminSafety">Safety</a><a href="#adminTools">Tools</a></nav>
 
 {#- Anything that needs action first, together in one box. -#}
 {% if worker_version_flag or not o.worker.available or email_problem or email.setup.warnings or backups.stale or plan_requests %}<section class="card admin-alerts" role="alert" aria-label="Needs attention"><div class="eyebrow">Needs attention</div>
@@ -30,8 +30,8 @@
 <section class="card admin-section" id="adminOverview" aria-labelledby="adminOverviewTitle">
   <div class="eyebrow">At a glance</div><h2 id="adminOverviewTitle">Overview</h2>
   <div class="admin-tiles">
-    <div class="admin-tile"><span>Accounts</span><strong>{{ o.accounts.total }}</strong><small>+{{ o.accounts.new_day }} today · +{{ o.accounts.new_week }} this week · +{{ o.accounts.new_month }} in 30 days</small></div>
-    <div class="admin-tile"><span>Fights analysed</span><strong>{{ o.fights.total }}</strong><small>+{{ o.fights.new_day }} today · +{{ o.fights.new_week }} this week · +{{ o.fights.new_month }} in 30 days</small></div>
+    <div class="admin-tile"><span>Accounts</span><strong>{{ o.accounts.total }}</strong><small>+{{ o.accounts.new_day }} in 24 hours · +{{ o.accounts.new_week }} this week · +{{ o.accounts.new_month }} in 30 days</small></div>
+    <div class="admin-tile"><span>Fights analysed</span><strong>{{ o.fights.total }}</strong><small>+{{ o.fights.new_day }} in 24 hours · +{{ o.fights.new_week }} this week · +{{ o.fights.new_month }} in 30 days</small></div>
     <div class="admin-tile"><span>Analysing now</span><strong>{{ o.worker.running_jobs }}</strong><small>{{ o.worker.queued_jobs }} waiting in the queue</small></div>
     <div class="admin-tile {{ 'is-good' if o.worker.available else 'is-bad' }}"><span>Analysis computer</span><strong>{{ 'Connected' if o.worker.available else 'Offline' }}</strong><small>{% if o.worker.heartbeat_age_seconds is not none %}Last heartbeat {{ o.worker.heartbeat_age_seconds|round(0)|int }} s ago{% else %}No heartbeat yet{% endif %}</small></div>
     <div class="admin-tile {{ 'is-bad' if o.failures.total_month else '' }}"><span>Failed analyses</span><strong>{{ o.failures.total_month }}</strong><small>in the last 30 days</small></div>
@@ -39,6 +39,19 @@
     <div class="admin-tile"><span>Signed in now</span><strong>{{ o.accounts.signed_in }}</strong><small>accounts with a live session</small></div>
     <div class="admin-tile"><span>Storage</span><strong>{{ (o.storage.uploads_bytes + o.storage.outputs_bytes + o.storage.database_bytes)|filesizeformat }}</strong><small>{% if o.storage.disk_free_bytes is not none %}{{ o.storage.disk_free_bytes|filesizeformat }} free on the disk{% endif %}</small></div>
   </div>
+  {#- Which accounts and fights the "in 24 hours" counts are (owner,
+      2026-12-06: "it shows one account and 5 fights today but I couldn't
+      see them"). Administrators and test accounts are counted in the tiles
+      but left out of "Where new accounts stop", so each row says so. -#}
+  {% set ld = o.last_day %}
+  <h3 id="adminLastDay">The last 24 hours</h3>
+  <div class="admin-columns">
+    <div><h4>New accounts ({{ ld.accounts|length }})</h4>
+      <ul class="list-clean small">{% for person in ld.accounts %}<li>{{ person.created_at[11:16] }} UTC · {{ person.email }}{% if person.left_out %} <span class="pill">{{ person.left_out }}</span>{% endif %}</li>{% else %}<li class="muted">None.</li>{% endfor %}</ul></div>
+    <div><h4>Fights analysed ({{ ld.fights|length }})</h4>
+      <ul class="list-clean small">{% for fight in ld.fights %}<li>{{ fight.created_at[11:16] }} UTC · {{ fight.email or 'no account' }} · {{ fight.ruleset }} · {{ fight.original_name }}{% if fight.left_out %} <span class="pill">{{ fight.left_out }}</span>{% endif %}</li>{% else %}<li class="muted">None.</li>{% endfor %}</ul></div>
+  </div>
+  {% if ld.accounts|selectattr('left_out')|list or ld.fights|selectattr('left_out')|list %}<p class="small muted">Rows marked "administrator" or "test account" are counted above but left out of "Where new accounts stop" further down.</p>{% endif %}
 </section>
 
 <section class="card admin-section" id="adminAnalysis" aria-labelledby="adminAnalysisTitle">

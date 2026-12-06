@@ -49,6 +49,8 @@ def admin_page(request: Request, q: str = ""):
             "overview": {
                 "accounts": m.admin_overview.accounts(),
                 "fights": m.admin_overview.fights(),
+                # Which accounts and fights the "last 24 hours" counts are (2026-12-06).
+                "last_day": m.admin_overview.last_day(),
                 "failures": m.admin_overview.failures(),
                 "storage": m.admin_overview.storage(),
                 "live": m.admin_overview.live_jobs(m.list_jobs()),

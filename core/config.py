@@ -235,6 +235,17 @@ class Settings:
     # min_tracking_fps, and when the floor is not enough it says so in the
     # report rather than quietly returning a worse analysis.
     hard_realtime_budget: bool = env_bool("WARRIORIQ_HARD_REALTIME", True)
+    # Shorter wait (2026-12-06), off until run-speed-test.bat shows who-is-who
+    # does not get worse. The plan above fills the whole video length with
+    # frames, so a faster frame became more frames, never less waiting. On, it
+    # plans to finish in SHORTER_WAIT_FRACTION (core/pose_tracker.py) of the
+    # video's length instead. It samples less to do that and still never goes
+    # below min_tracking_fps. WARRIORIQ_BUDGET_FRACTION (0.25-1.0) states the
+    # share outright and wins over the switch.
+    shorter_wait: bool = env_bool("WARRIORIQ_SHORTER_WAIT", False)
+    budget_fraction: float | None = (float(os.getenv("WARRIORIQ_BUDGET_FRACTION"))
+                                     if os.getenv("WARRIORIQ_BUDGET_FRACTION", "").replace(".", "", 1).isdigit()
+                                     else None)
     # Pin the sampling stride and skip planning entirely. The governor decides
     # from measured throughput, and measured throughput moves with machine load,
     # so a video whose required stride sits near a rounding boundary could be

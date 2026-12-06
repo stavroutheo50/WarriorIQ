@@ -183,3 +183,46 @@ class BudgetHonestyTests(unittest.TestCase):
         self.assertEqual(slow.stride, slow.planned_stride)
         # The verdict changed; the frame path did not.
         self.assertFalse(slow.budget_expected_met)
+
+
+class ShorterWaitTests(unittest.TestCase):
+    """2026-12-06: the shorter-wait switch plans for part of the video's length."""
+
+    setUp = BudgetPlanTests.setUp
+    _controller = BudgetPlanTests._controller
+
+    def _plan(self, **settings):
+        from dataclasses import replace
+        from unittest import mock
+
+        from core import pose_tracker
+        with mock.patch.object(pose_tracker, "SETTINGS", replace(pose_tracker.SETTINGS, **settings)):
+            q = self._controller()
+            # 40 frames in 4s for 4s of video: affordable over the whole
+            # video, not affordable in 60% of it.
+            q.plan_for_budget(analyzed_frames=40, processed_seconds=4.0,
+                              elapsed_seconds=4.0, segment_duration=109.0)
+            return q
+
+    def test_off_by_default_plans_for_the_whole_video(self):
+        from core.config import Settings
+        self.assertFalse(Settings().shorter_wait)
+        self.assertIsNone(Settings().budget_fraction)
+        q = self._plan()
+        self.assertEqual(q.budget_fraction, 1.0)
+
+    def test_on_samples_less_to_finish_sooner_but_never_below_the_floor(self):
+        whole = self._plan(shorter_wait=False, budget_fraction=None)
+        shorter = self._plan(shorter_wait=True, budget_fraction=None)
+        self.assertEqual(shorter.budget_fraction, 0.6)
+        self.assertGreater(shorter.stride, whole.stride)
+        self.assertGreaterEqual(shorter.effective_fps, min(shorter.source_fps, SETTINGS.min_tracking_fps) - 1e-6)
+
+    def test_an_explicit_fraction_wins_and_is_kept_sensible(self):
+        self.assertEqual(self._plan(shorter_wait=True, budget_fraction=0.8).budget_fraction, 0.8)
+        self.assertEqual(self._plan(budget_fraction=0.05).budget_fraction, 0.25)
+        self.assertEqual(self._plan(budget_fraction=3.0).budget_fraction, 1.0)
+
+    def test_the_speed_test_keeps_the_time_limit_on_for_it(self):
+        from tools import run_identity_benchmark
+        self.assertIn("WARRIORIQ_SHORTER_WAIT", run_identity_benchmark.NEEDS_TIME_LIMIT)
