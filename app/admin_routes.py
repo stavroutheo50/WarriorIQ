@@ -14,6 +14,7 @@ the route table is exactly what it was, in the same order, on any version.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 import app.main as m
-from app import analysis_speed, guard_check
+from app import analysis_speed, guard_check, strike_marks
 from core import guard
 
 app = m.app
@@ -430,6 +431,114 @@ def admin_guard_answer(request: Request, job_id: str = Form(...), fighter: str =
                        "raw": row["raw"], "line": guard.HANDS_UP, "definition": guard.GUARD_DEFINITION},
                       {"source": guard_check.SOURCE, "fighter": fighter, "guard": verdict})
     return RedirectResponse("/admin/guard-check", status_code=303)
+
+
+# ---- Strike marking (owner, 2026-12-06: "build it") ----------------------------
+# The admin taps every strike in a stretch of their own fight, to train and
+# measure strike counting (app/strike_marks.py). The marks never change a report.
+
+
+def _marking_fight(request: Request, job_id: str) -> dict:
+    """One of the admin's own fights with its video and tracking, or 404."""
+    if not m._is_admin(request):
+        raise HTTPException(404)
+    item = next((item for item in _guard_fights(request) if item["fight"]["job_id"] == job_id), None)
+    if item is None:
+        raise HTTPException(404)
+    return item
+
+
+def _who_is_who_frame(tracking: Path) -> tuple[int, list, list] | None:
+    """The first tracked frame with both fighters boxed: (frame, box A, box B)."""
+    with tracking.open(encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            boxes = [((record.get(f"fighter_{side}") or {}).get("observation") or {}).get("box") for side in "AB"]
+            if all(box and len(box) >= 4 for box in boxes):
+                return int(record.get("source_frame") or 0), boxes[0], boxes[1]
+    return None
+
+
+@app.get("/admin/strike-marks", response_class=HTMLResponse)
+def admin_strike_marks(request: Request):
+    if not m._is_admin(request):
+        raise HTTPException(404)
+    fights = [{**item["fight"], **strike_marks.summary(item["tracking"].parent)} for item in _guard_fights(request)]
+    return m.templates.TemplateResponse(request=request, name="admin_strike_marks.html", context={
+        "request": request, "fights": fights, "fight": None})
+
+
+@app.get("/admin/strike-marks/{job_id}", response_class=HTMLResponse)
+def admin_strike_marks_fight(request: Request, job_id: str):
+    item = _marking_fight(request, job_id)
+    directory = item["tracking"].parent
+    return m.templates.TemplateResponse(request=request, name="admin_strike_marks.html", context={
+        "request": request, "fights": [], "fight": item["fight"],
+        "sessions": strike_marks.load(directory)["sessions"], "summary": strike_marks.summary(directory),
+        "rates": strike_marks.RATES})
+
+
+@app.get("/admin/strike-marks/{job_id}/who.jpg", include_in_schema=False)
+def admin_strike_marks_who(request: Request, job_id: str):
+    """A still with fighter A boxed blue and B red, as the analysis names them."""
+    item = _marking_fight(request, job_id)
+    m._enforce_rate_limit(request, "strike-marks-still", 60, 300)
+    found = _who_is_who_frame(item["tracking"])
+    if found is None:
+        raise HTTPException(404)
+    frame, box_a, box_b = found
+    job = m.get_job(job_id) or item["fight"]
+    image = m.rotate_frame(m.read_frame(item["fight"]["video_path"], frame), job.get("rotate_clockwise"))
+    if image is None:
+        raise HTTPException(404)
+    thick = max(2, round(image.shape[0] / 240))
+    for label, box, colour in (("A", box_a, (255, 140, 40)), ("B", box_b, (60, 60, 230))):
+        x1, y1, x2, y2 = (int(round(float(v))) for v in box[:4])
+        m.cv2.rectangle(image, (x1, y1), (x2, y2), colour, thick)
+        m.cv2.putText(image, label, (x1 + 4, max(24, y1 - 8)), m.cv2.FONT_HERSHEY_SIMPLEX,
+                      max(0.8, image.shape[0] / 600), colour, thick)
+    ok, encoded = m.cv2.imencode(".jpg", image, [int(m.cv2.IMWRITE_JPEG_QUALITY), 85])
+    if not ok:
+        raise HTTPException(404)
+    return Response(content=encoded.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
+@app.post("/admin/strike-marks/{job_id}", dependencies=[Depends(m.require_csrf)])
+async def admin_strike_marks_save(request: Request, job_id: str):
+    item = _marking_fight(request, job_id)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Invalid marks") from None
+    try:
+        session = strike_marks.add_session(item["tracking"].parent, body, None)
+    except strike_marks.MarkError as error:
+        raise HTTPException(400, str(error)) from None
+    m.record_security_event("admin_strike_marks_saved", account_id=int(m._account(request)["id"]),
+                            resource_type="fight", resource_id=job_id,
+                            metadata={"marks": len(session["marks"]), "covered": session["covered"]})
+    return JSONResponse({"saved": True, "marks": len(session["marks"])})
+
+
+@app.post("/admin/strike-marks/{job_id}/delete", dependencies=[Depends(m.require_csrf)])
+def admin_strike_marks_delete(request: Request, job_id: str, session: int = Form(...)):
+    item = _marking_fight(request, job_id)
+    if not strike_marks.delete_session(item["tracking"].parent, session):
+        raise HTTPException(400, "No such session")
+    return RedirectResponse(f"/admin/strike-marks/{job_id}", status_code=303)
+
+
+@app.get("/admin/strike-marks/{job_id}/export.zip", include_in_schema=False)
+def admin_strike_marks_export(request: Request, job_id: str):
+    item = _marking_fight(request, job_id)
+    if not strike_marks.load(item["tracking"].parent)["sessions"]:
+        raise HTTPException(404)
+    data = strike_marks.export_zip(item["tracking"].parent, job_id, item["fight"].get("ruleset"))
+    return Response(content=data, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="strike-marks-{job_id}.zip"',
+        "Cache-Control": "private, no-store"})
 
 
 @app.post("/admin/plans/grant", dependencies=[Depends(m.require_csrf)])

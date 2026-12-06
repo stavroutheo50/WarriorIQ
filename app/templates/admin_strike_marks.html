@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Mark strikes · WarriorIQ{% endblock %}
+{% block content %}
+{#- Strike marking (owner, 2026-12-06). The admin taps every strike in a
+    stretch of their own fight; app/strike_marks.py stores the marks beside
+    the analysis's tracking and exports them for training and measuring strike
+    counting. The marks never change a report. -#}
+<header class="archive-hero"><div><div class="eyebrow">Admin · Mark strikes</div><h1>Tap every strike.</h1><p>Play a stretch of one of your fights and tap each strike as it happens: who threw it, and whether it was a punch, kick or knee. These marks teach and test WarriorIQ's strike counting. They never change a report.</p><p class="small"><a class="text-link" href="{{ '/admin/strike-marks' if fight else '/admin#adminAccuracy' }}">{{ 'All your fights' if fight else 'Back to admin' }}</a></p></div></header>
+
+{% if not fight %}
+<section class="card admin-section" aria-labelledby="marksFightsTitle">
+  <div class="eyebrow">Your fights</div><h2 id="marksFightsTitle">Pick a fight to mark</h2>
+  {% if fights %}
+  <ul class="list-clean strike-marks-fights">{% for item in fights %}<li><div><strong>{{ item.original_name }}</strong><span class="small muted">{{ item.created_at[:10] }} · {{ item.ruleset }} · {% if item.sessions %}{{ item.marks }} strike{{ '' if item.marks == 1 else 's' }} marked in {{ item.watched_seconds|round(0)|int }} s{% else %}nothing marked yet{% endif %}</span></div><a class="btn secondary" href="/admin/strike-marks/{{ item.job_id }}">Mark strikes</a></li>{% endfor %}</ul>
+  {% else %}<p>Fights come only from your own finished fights whose video is still stored. Analyse one of your fights first.</p>{% endif %}
+</section>
+{% else %}
+<section class="card admin-section" id="marksPlayer" aria-labelledby="marksTitle">
+  <div class="eyebrow">{{ fight.created_at[:10] }} · {{ fight.ruleset }}</div><h2 id="marksTitle">{{ fight.original_name }}</h2>
+  <details class="strike-marks-help"><summary><strong>How to mark</strong> <span class="small muted">read once</span></summary>
+    <ol class="small">
+      <li>Check who is A and who is B on the picture below. Mark by that person all the way through, even if they swap sides.</li>
+      <li>Move the video to where you want to start, then press <strong>Start marking</strong>. It plays slowed down.</li>
+      <li>Tap the button the moment each strike reaches full stretch. Count feints and strikes that miss or are blocked. Don't count pushes, glove touches or a guard being knocked back.</li>
+      <li>If you can't see the fighters (a clinch with their backs turned, someone walks in front), press <strong>Can't see</strong>, and press it again when you can.</li>
+      <li>Press <strong>Finish and save</strong> when you stop. One minute of fight is plenty for one go.</li>
+    </ol>
+    <p class="small muted">On a keyboard: Q W E for A's punch, kick and knee, I O P for B's, the space bar to pause.</p>
+  </details>
+  <figure class="strike-marks-who"><img src="/admin/strike-marks/{{ fight.job_id }}/who.jpg" alt="Fighter A boxed in blue, fighter B boxed in red" data-hide-on-error><figcaption class="small muted">A is in the <strong class="marks-a">blue</strong> box, B in the <strong class="marks-b">red</strong> box.</figcaption></figure>
+  <video id="marksVideo" class="strike-marks-video" src="/media/{{ fight.job_id }}" controls playsinline preload="metadata"></video>
+  <div class="strike-marks-dock">
+  <div class="strike-marks-controls">
+    <label class="small" for="marksRate">Speed</label>
+    <select id="marksRate">{% for rate in rates %}<option value="{{ rate }}"{% if rate == 0.5 %} selected{% endif %}>{{ '%g'|format(rate) }}&times;</option>{% endfor %}</select>
+    <button class="btn" type="button" id="marksStart">Start marking</button>
+    <button class="btn secondary" type="button" id="marksPause" hidden>Pause</button>
+    <button class="btn secondary" type="button" id="marksBlind" hidden aria-pressed="false">Can't see</button>
+    <button class="btn secondary" type="button" id="marksUndo" hidden>Undo last</button>
+    <button class="btn" type="button" id="marksFinish" hidden>Finish and save</button>
+  </div>
+  <p class="small" id="marksStatus" role="status" aria-live="polite">Not marking yet.</p>
+  <div class="strike-marks-pad" id="marksPad" aria-label="Tap a strike">
+    {% for side in ('A', 'B') %}<div class="strike-marks-side marks-{{ side|lower }}"><strong>{{ side }}</strong>
+      {% for family in ('punch', 'kick', 'knee') %}<button class="btn strike-marks-tap" type="button" data-fighter="{{ side }}" data-family="{{ family }}" disabled>{{ family|capitalize }}</button>{% endfor %}
+    </div>{% endfor %}
+  </div>
+  </div>
+</section>
+
+<section class="card admin-section" aria-labelledby="marksSavedTitle">
+  <div class="eyebrow">Saved</div><h2 id="marksSavedTitle">{{ summary.marks }} strike{{ '' if summary.marks == 1 else 's' }} marked in {{ summary.watched_seconds|round(0)|int }} s of fight</h2>
+  {% if sessions %}
+  <ul class="list-clean small">{% for session in sessions %}<li>{{ (session.covered[0] // 60)|int }}:{{ '%02d'|format((session.covered[0] % 60)|int) }}&ndash;{{ (session.covered[1] // 60)|int }}:{{ '%02d'|format((session.covered[1] % 60)|int) }} · {{ session.marks|length }} strike{{ '' if session.marks|length == 1 else 's' }} · {{ '%g'|format(session.rate) }}&times;
+    <form class="inline-form" method="post" action="/admin/strike-marks/{{ fight.job_id }}/delete" data-confirm="Delete the marks from this stretch?"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="session" value="{{ loop.index0 }}"><button class="btn secondary tiny" type="submit">Delete</button></form></li>{% endfor %}</ul>
+  <p><a class="btn secondary" href="/admin/strike-marks/{{ fight.job_id }}/export.zip">Download for the analysis PC</a></p>
+  <p class="small muted">Unzip it into the <code>dataset\public</code> folder of WarriorIQ on the analysis PC. It holds this fight's pose track, so keep it private.</p>
+  {% else %}<p class="small muted">Nothing marked on this fight yet.</p>{% endif %}
+</section>
+
+<script nonce="{{ request.state.csp_nonce }}">
+(function () {
+  var video = document.getElementById('marksVideo'), rate = document.getElementById('marksRate');
+  var start = document.getElementById('marksStart'), pause = document.getElementById('marksPause');
+  var blind = document.getElementById('marksBlind'), undo = document.getElementById('marksUndo');
+  var finish = document.getElementById('marksFinish'), status = document.getElementById('marksStatus');
+  var taps = Array.prototype.slice.call(document.querySelectorAll('.strike-marks-tap'));
+  var marking = false, from = 0, last = 0, marks = [], unreadable = [], blindFrom = null;
+  function clock(t) { var s = Math.max(0, Math.floor(t)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function show() {
+    if (!marking) return;
+    status.textContent = marks.length + ' strike' + (marks.length === 1 ? '' : 's') + ' marked · ' +
+      clock(from) + '–' + clock(video.currentTime) + (blindFrom !== null ? ' · not counting (can’t see)' : '') +
+      (video.paused ? ' · paused' : '');
+  }
+  function setMarking(on) {
+    marking = on;
+    document.getElementById('marksPlayer').classList.toggle('is-marking', on);
+    video.controls = !on;
+    start.hidden = on; rate.disabled = on;
+    [pause, blind, undo, finish].forEach(function (b) { b.hidden = !on; });
+    taps.forEach(function (b) { b.disabled = !on; });
+  }
+  start.addEventListener('click', function () {
+    from = last = video.currentTime; marks = []; unreadable = []; blindFrom = null;
+    video.playbackRate = parseFloat(rate.value);
+    setMarking(true); video.play(); show();
+    video.scrollIntoView({block: 'start'});
+  });
+  pause.addEventListener('click', function () { if (video.paused) { video.play(); pause.textContent = 'Pause'; } else { video.pause(); pause.textContent = 'Play'; } show(); });
+  blind.addEventListener('click', function () {
+    if (blindFrom === null) { blindFrom = video.currentTime; blind.setAttribute('aria-pressed', 'true'); blind.textContent = 'I can see again'; }
+    else { unreadable.push([blindFrom, video.currentTime]); blindFrom = null; blind.setAttribute('aria-pressed', 'false'); blind.textContent = "Can't see"; }
+    show();
+  });
+  undo.addEventListener('click', function () { marks.pop(); show(); });
+  function tap(fighter, family, button) {
+    if (!marking) return;
+    marks.push({t: video.currentTime, fighter: fighter, family: family});
+    if (button) { button.classList.add('is-tapped'); setTimeout(function () { button.classList.remove('is-tapped'); }, 160); }
+    show();
+  }
+  taps.forEach(function (b) { b.addEventListener('click', function () { tap(b.dataset.fighter, b.dataset.family, b); }); });
+  var keys = {q: ['A', 'punch'], w: ['A', 'kick'], e: ['A', 'knee'], i: ['B', 'punch'], o: ['B', 'kick'], p: ['B', 'knee']};
+  document.addEventListener('keydown', function (event) {
+    if (!marking || event.target.tagName === 'INPUT' || event.target.tagName === 'SELECT') return;
+    if (event.key === ' ') { event.preventDefault(); pause.click(); return; }
+    var hit = keys[event.key.toLowerCase()];
+    if (hit) { event.preventDefault(); tap(hit[0], hit[1], document.querySelector('.strike-marks-tap[data-fighter="' + hit[0] + '"][data-family="' + hit[1] + '"]')); }
+  });
+  // The stretch has to be watched straight through, or a strike skipped
+  // over would count as one never thrown.
+  video.addEventListener('timeupdate', function () { if (marking && Math.abs(video.currentTime - last) < 1.5) last = video.currentTime; show(); });
+  video.addEventListener('seeking', function () { if (marking && Math.abs(video.currentTime - last) > 1.5) video.currentTime = last; });
+  video.addEventListener('ended', show);
+  finish.addEventListener('click', function () {
+    video.pause();
+    var to = video.currentTime;
+    if (blindFrom !== null) { unreadable.push([blindFrom, to]); blindFrom = null; }
+    if (to - from < 1) { status.textContent = 'Play at least a second before saving.'; return; }
+    finish.disabled = true; status.textContent = 'Saving…';
+    fetch('/admin/strike-marks/{{ fight.job_id }}', {method: 'POST', credentials: 'same-origin',
+      headers: window.wiqCsrfHeaders({'Content-Type': 'application/json'}),
+      body: JSON.stringify({rate: video.playbackRate, covered: [from, to], unreadable: unreadable, marks: marks})})
+      .then(function (r) { return r.json().then(function (body) { return {ok: r.ok, body: body}; }); })
+      .then(function (result) {
+        if (!result.ok) throw new Error(result.body.detail || 'not saved');
+        marking = false; window.location.reload();
+      })
+      .catch(function (error) { finish.disabled = false; status.textContent = 'Not saved: ' + error.message + '. Your marks are still here; try again.'; });
+  });
+  window.addEventListener('beforeunload', function (event) { if (marking && marks.length) { event.preventDefault(); event.returnValue = ''; } });
+})();
+</script>
+{% endif %}
+{% endblock %}

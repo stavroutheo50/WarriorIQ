@@ -188,13 +188,14 @@
     sections checked every day stay open above; these fold away and open on
     a click, from the menu, or when a tool sends you back to one. -#}
 <h2 class="admin-more-title" id="adminMore">Less often</h2>
-<details class="admin-fold" data-fold-for="adminAccuracy"><summary><strong>Accuracy</strong> <span class="small muted">How often the analysis was right; the guard check</span></summary>
+<details class="admin-fold" data-fold-for="adminAccuracy"><summary><strong>Accuracy</strong> <span class="small muted">How often the analysis was right; mark strikes; the guard check</span></summary>
 
 {#- Accuracy from the answers people gave (app/accuracy.py). Counts with the
     number of answers behind them; a percentage only from 20 answers up. -#}
 {% macro rate(n, total) %}{{ n }} of {{ total }}{% if total >= 20 %} ({{ (100 * n / total)|round(0)|int }}%){% endif %}{% endmacro %}
 <section class="card admin-section" id="adminAccuracy" aria-labelledby="adminAccuracyTitle">
   <div class="eyebrow">Accuracy · from people's answers, not estimated</div><h2 id="adminAccuracyTitle">How often the analysis was right</h2>
+  <p id="adminStrikeMarks"><a class="btn secondary" href="/admin/strike-marks">Mark strikes</a> <span class="small muted">Tap every strike in a stretch of your own fight, to train and test strike counting.</span></p>
   <p id="adminGuardCheck"><a class="btn secondary" href="/admin/guard-check">Check the guard reading</a> <span class="small muted">Tap "hands up" or "hands down" on still frames from your own fights, to measure the guard figure and tune it.</span></p>
   {% if accuracy %}{% set a = accuracy %}
   <p class="muted">Counted from the answers given on reports and the live page. People answer what caught their eye, so these are not a random sample. A percentage appears from 20 answers up. Refreshed every 5 minutes.</p>
