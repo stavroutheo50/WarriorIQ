@@ -78,8 +78,50 @@ class _Refiner:
             device=SETTINGS.rtm_pose_device,
         )
 
+        # Measured off once: a model exported with a fixed batch of one
+        # refuses a batch, and then every later frame goes one box at a time.
+        self.batch_failed = False
+
     def __call__(self, frame, boxes: np.ndarray):
+        if SETTINGS.batch_joints and len(boxes) > 1 and not self.batch_failed:
+            try:
+                return self._batched(frame, boxes)
+            except Exception as exc:                                # noqa: BLE001
+                self.batch_failed = True
+                LOGGER.warning("rtm_pose_batch_unavailable error=%s detail=%s",
+                               type(exc).__name__, str(exc)[:160])
         return self.model(frame, bboxes=boxes)
+
+    def _batched(self, frame, boxes: np.ndarray):
+        """What rtmlib's RTMPose.__call__ does box by box, with one model call for all boxes.
+
+        The same crop (preprocess), the same input layout (BaseTool.inference)
+        and the same decoding (postprocess), per box; only the model call is
+        shared, which is the per-call cost the GPU pays twice otherwise.
+        """
+        model = self.model
+        crops, centres, scales = [], [], []
+        for box in boxes:
+            crop, centre, scale = model.preprocess(frame, box)
+            crops.append(np.ascontiguousarray(crop.transpose(2, 0, 1), dtype=np.float32))
+            centres.append(centre)
+            scales.append(scale)
+        session = model.session
+        outputs = session.run([out.name for out in session.get_outputs()],
+                              {session.get_inputs()[0].name: np.stack(crops)})
+        keypoints, scores = [], []
+        for index, (centre, scale) in enumerate(zip(centres, scales)):
+            kpts, score = model.postprocess([output[index:index + 1] for output in outputs], centre, scale)
+            keypoints.append(kpts)
+            scores.append(score)
+        return np.concatenate(keypoints, axis=0), np.concatenate(scores, axis=0)
+
+    def providers(self) -> list[str]:
+        getter = getattr(getattr(self.model, "session", None), "get_providers", None)
+        try:
+            return list(getter()) if getter else []
+        except Exception:                                           # noqa: BLE001
+            return []
 
 
 def _get() -> "_Refiner | None":
@@ -99,6 +141,15 @@ def _get() -> "_Refiner | None":
             )
             return None
     return _refiner
+
+
+def providers() -> list[str]:
+    """Where the joint model actually runs, e.g. ["CUDAExecutionProvider", ...], or [] if not loaded.
+
+    For the report: a wrong onnxruntime build falls back to the CPU without an
+    error (see _Refiner), and the admin speed table should say so.
+    """
+    return _refiner.providers() if _refiner is not None else []
 
 
 def warmup() -> bool:

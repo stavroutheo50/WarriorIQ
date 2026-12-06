@@ -1,6 +1,7 @@
 """The tracker's own time is reported apart from the pose model (2026-11-30)."""
 
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -77,3 +78,24 @@ def test_the_pose_model_line_is_split_into_ultralytics_own_steps():
     assert pose_tracker.PoseTracker._model_split(result) == (0.004, 0.006, 0.002)
     assert pose_tracker.PoseTracker._model_split(SimpleNamespace()) is None
     assert pose_tracker.PoseTracker._model_split(SimpleNamespace(speed={"inference": 1.0})) is None
+
+
+def test_the_fast_camera_motion_switch(monkeypatch):
+    """2026-12-05: camera motion was 20 ms a frame on the RTX 5060; run-speed-test.bat A/Bs this."""
+    monkeypatch.setattr(pose_tracker, "SETTINGS", replace(pose_tracker.SETTINGS, fast_camera_motion=True))
+    owner = _owner(monkeypatch)
+    owner._instrument_tracker()
+    assert owner.model.predictor.trackers[0].gmc.downscale == pose_tracker.FAST_GMC_DOWNSCALE == 4
+    # An explicit WARRIORIQ_GMC_DOWNSCALE still wins.
+    owner = _owner(monkeypatch, downscale=3)
+    try:
+        owner._instrument_tracker()
+        assert owner.model.predictor.trackers[0].gmc.downscale == 3
+    finally:
+        object.__setattr__(pose_tracker.SETTINGS, "gmc_downscale", None)
+
+
+def test_both_speed_switches_are_off_by_default():
+    from core.config import Settings
+    settings = Settings()
+    assert settings.fast_camera_motion is False and settings.batch_joints is False

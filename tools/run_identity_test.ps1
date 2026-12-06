@@ -25,6 +25,8 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+# powershell -File passes "A,B" as one string; run-speed-test.bat relies on this.
+$Settings = @($Settings | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $root   = (Resolve-Path $Root).Path
 $python = Join-Path $root '.venv\Scripts\python.exe'
 $logDir = Join-Path $root 'logs'

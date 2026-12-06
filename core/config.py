@@ -129,6 +129,11 @@ class Settings:
     # camera-motion estimate on a frame this many times smaller per side
     # (Ultralytics' own default is 2). Unset leaves tracking exactly as it is.
     gmc_downscale: int | None = (int(os.getenv("WARRIORIQ_GMC_DOWNSCALE")) if os.getenv("WARRIORIQ_GMC_DOWNSCALE", "").isdigit() else None)
+    # The same as an on/off switch, for the speed test (2026-12-05): on the RTX
+    # 5060 BoT-SORT's camera-motion estimate was 20 ms of every analysed frame,
+    # the pose model 10 ms. On runs it at a quarter of each side instead of a
+    # half. Off until run-speed-test.bat shows who-is-who does not get worse.
+    fast_camera_motion: bool = env_bool("WARRIORIQ_FAST_CAMERA_MOTION", False)
     # "auto" selects CUDA when available and CPU everywhere else.
     device: str = os.getenv("WARRIORIQ_DEVICE", "auto")
     # SQLite's default rollback journal takes an exclusive lock for every
@@ -1089,6 +1094,10 @@ class Settings:
     # with better joints and is not evidence of correctness. That needs labels.
     rtm_pose_enabled: bool = env_bool("WARRIORIQ_RTM_POSE", True)
     rtm_pose_device: str = os.getenv("WARRIORIQ_RTM_POSE_DEVICE", "cuda").strip()
+    # Both fighters' joints in one model call instead of one call each
+    # (core/rtm_pose.py). The same model, the same crops; off until
+    # run-speed-test.bat has measured it on the analysis PC (2026-12-05).
+    batch_joints: bool = env_bool("WARRIORIQ_BATCH_JOINTS", False)
     rtm_pose_model: str = os.getenv(
         "WARRIORIQ_RTM_POSE_MODEL",
         "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
