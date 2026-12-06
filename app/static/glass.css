@@ -1480,3 +1480,14 @@ form.is-picking .upload-steps li.is-done b { font-size: 13px; }
 .fs-keys a:hover { text-decoration: underline; }
 .fs-more { display: inline-block; margin-top: 18px; color: var(--glass-text-faint); font-size: 14px; font-weight: 600; text-decoration: none; }
 .fs-more:hover { color: var(--wiq-text); }
+
+/* The admin page's less-often sections fold away (owner, 2026-12-06). */
+.admin-nav-more { margin-left: auto; }
+.admin-more-title { margin: 28px 0 10px; font-size: 20px; }
+.admin-fold { margin: 0 0 10px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 18px; background: rgba(255, 255, 255, .02); }
+.admin-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 16px 20px; cursor: pointer; list-style: none; }
+.admin-fold > summary::-webkit-details-marker { display: none; }
+.admin-fold > summary::before { content: "+"; width: 1em; color: var(--glass-text-faint); font-weight: 700; }
+.admin-fold[open] > summary::before { content: "\2212"; }
+.admin-fold > summary:hover, .admin-fold > summary:focus-visible { background: rgba(90, 169, 255, .08); border-radius: 18px; }
+.admin-fold > .admin-section { margin: 0; border: 0; }

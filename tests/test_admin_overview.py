@@ -85,9 +85,14 @@ def test_the_page_shows_every_section_to_an_admin_only():
     try:
         page = client.get("/admin")
         assert page.status_code == 200
-        for section in ("adminOverview", "adminAnalysis", "adminPeople", "adminFights", "adminTraffic",
-                        "adminSafety", "adminTools", "adminEmail", "adminPlans"):
+        # Daily sections are in the menu; the rest fold away under "Less often" (2026-12-06).
+        for section in ("adminOverview", "adminAnalysis", "adminOnboarding", "adminPeople", "adminFights",
+                        "adminPlans"):
             assert f'id="{section}"' in page.text and f'href="#{section}"' in page.text
+        for section in ("adminTraffic", "adminSafety", "adminTools", "adminEmail", "adminSpeed"):
+            assert f'id="{section}"' in page.text and f'data-fold-for="{section}"' in page.text
+        assert 'href="#adminMore"' in page.text
+        assert page.text.index('id="adminFights"') < page.text.index('id="adminMore"') < page.text.index('id="adminTools"')
         assert email in page.text                                       # newest accounts
         assert 'class="admin-person"' not in page.text                  # no person shown until looked up
         searched = client.get("/admin", params={"q": email}).text
