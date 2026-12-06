@@ -85,9 +85,14 @@ def test_the_page_shows_every_section_to_an_admin_only():
     try:
         page = client.get("/admin")
         assert page.status_code == 200
-        for section in ("adminOverview", "adminAnalysis", "adminPeople", "adminFights", "adminTraffic",
-                        "adminSafety", "adminTools", "adminEmail", "adminPlans"):
+        # Daily sections are in the menu; the rest fold away under "Less often" (2026-12-06).
+        for section in ("adminOverview", "adminAnalysis", "adminOnboarding", "adminPeople", "adminFights",
+                        "adminPlans"):
             assert f'id="{section}"' in page.text and f'href="#{section}"' in page.text
+        for section in ("adminTraffic", "adminSafety", "adminTools", "adminEmail", "adminSpeed"):
+            assert f'id="{section}"' in page.text and f'data-fold-for="{section}"' in page.text
+        assert 'href="#adminMore"' in page.text
+        assert page.text.index('id="adminFights"') < page.text.index('id="adminMore"') < page.text.index('id="adminTools"')
         assert email in page.text                                       # newest accounts
         assert 'class="admin-person"' not in page.text                  # no person shown until looked up
         searched = client.get("/admin", params={"q": email}).text
@@ -149,3 +154,35 @@ def test_admin_archives_only_the_exact_qa_fighters_on_their_own_roster():
     stranger.cookies.set(web.SESSION_COOKIE, issue_session(other["id"]))
     assert stranger.post("/admin/qa-fighters/archive", data={"confirm": "yes"}).status_code == 404
     assert not db.list_fighters(other_profile, include_archived=True)[0]["archived"]
+
+
+def test_the_last_24_hours_lists_what_the_counts_are_and_whose():
+    """2026-12-06: "+1 account, +5 fights today, but I couldn't see them" -
+    the admin's own fights and test accounts were counted in the tiles but
+    left out of the new-accounts list, and nothing said which they were."""
+    admin, admin_email = _new_account()
+    tester, tester_email = _new_account()
+    other, other_email = _new_account()
+    db.record_security_event("admin_marked_test_account", account_id=int(admin["id"]),
+                             resource_type="account", resource_id=str(tester["id"]), metadata={"test": True})
+    mine = f"ld{uuid.uuid4().hex[:10]}"
+    theirs = f"ld{uuid.uuid4().hex[:10]}"
+    db.save_fight(mine, int(admin["profile_id"]), "mine.mp4", "", "", "sparring", "K1", "A", {})
+    db.save_fight(theirs, int(other["profile_id"]), "theirs.mp4", "", "", "sparring", "BOXING", "A", {})
+    previous = SETTINGS.admin_emails
+    object.__setattr__(SETTINGS, "admin_emails", (admin_email.lower(),))
+    try:
+        ld = admin_overview.last_day()
+        whose = {row["email"]: row["left_out"] for row in ld["accounts"]}
+        assert whose[admin_email] == "administrator" and whose[tester_email] == "test account"
+        assert whose[other_email] == ""
+        fights = {row["job_id"]: row["left_out"] for row in ld["fights"]}
+        assert fights[mine] == "administrator" and fights[theirs] == ""
+        client = BrowserClient(web.app)
+        client.cookies.set(web.SESSION_COOKIE, issue_session(admin["id"]))
+        page = client.get("/admin").text
+        client.close()
+        assert "The last 24 hours" in page and "theirs.mp4" in page and "mine.mp4" in page
+        assert "in 24 hours" in page and 'href="#adminOnboarding"' in page
+    finally:
+        object.__setattr__(SETTINGS, "admin_emails", previous)

@@ -41,6 +41,8 @@ TRUTH = sorted((PROJECT_ROOT / "dataset" / "regression").glob("identity_*/*.json
 WORK = PROJECT_ROOT / "dataset" / "public"
 PHONE_SECONDS = 55.0
 ARMS = {"off": "0", "on": "1"}
+# Settings that act through the realtime time limit, which is otherwise off here.
+NEEDS_TIME_LIMIT = {"WARRIORIQ_SHORTER_WAIT"}
 
 
 def _video_url(truth: dict) -> tuple[str, str]:
@@ -110,7 +112,9 @@ def main(argv: list[str] | None = None) -> int:
 
     runs = WORK / "identity_runs"
     os.environ.update({
-        "WARRIORIQ_HARD_REALTIME": "0",
+        # Off so both arms analyse the same frames - except for the
+        # shorter-wait switch, which only changes what the time limit plans.
+        "WARRIORIQ_HARD_REALTIME": "1" if args.setting in NEEDS_TIME_LIMIT else "0",
         "WARRIORIQ_UPLOADS_DIR": str(runs / "uploads"),
         "WARRIORIQ_OUTPUTS_DIR": str(runs / "outputs"),
         "WARRIORIQ_DB_PATH": str(runs / "benchmark.sqlite3"),

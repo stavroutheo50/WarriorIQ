@@ -577,6 +577,55 @@ def _plan_now(row: dict, now: datetime) -> str:
     return str(row.get("plan") or "free")
 
 
+def _test_marks(con) -> dict[int, bool]:
+    """Accounts the owner marked as their own tests: account id -> marked (latest mark wins)."""
+    marked: dict[int, bool] = {}
+    for row in con.execute(
+            """SELECT resource_id, metadata_json FROM security_events
+               WHERE event_type='admin_marked_test_account' ORDER BY id"""):
+        try:
+            marked[int(row["resource_id"])] = bool(json.loads(row["metadata_json"] or "{}").get("test"))
+        except (TypeError, ValueError):
+            continue
+    return marked
+
+
+def last_day(now: datetime | None = None) -> dict:
+    """The accounts and fights behind the overview's "last 24 hours" counts (owner, 2026-12-06).
+
+    The tiles counted them, but nothing on the page said which ones they were,
+    and the new-accounts list leaves out administrators and test accounts, so
+    a count could not be found anywhere below it. Each row says whose it is.
+    """
+    from core.config import SETTINGS
+
+    now = now or datetime.now(timezone.utc)
+    since = _iso(now - timedelta(days=1))
+    admins = {email.lower() for email in SETTINGS.admin_emails}
+    init_db()
+    with connection() as con:
+        marked = _test_marks(con)
+        accounts_rows = [dict(row) for row in con.execute(
+            "SELECT id, email, created_at FROM accounts WHERE created_at >= ? ORDER BY created_at DESC", (since,))]
+        fight_rows = [dict(row) for row in con.execute(
+            """SELECT f.job_id, f.created_at, f.ruleset, f.original_name, a.id AS account_id, a.email
+               FROM fights f LEFT JOIN accounts a ON a.profile_id = f.profile_id
+               WHERE f.created_at >= ? ORDER BY f.created_at DESC""", (since,))]
+
+    def whose(account_id, email) -> str:
+        if str(email or "").lower() in admins:
+            return "administrator"
+        if account_id is not None and marked.get(int(account_id)):
+            return "test account"
+        return ""
+
+    for row in accounts_rows:
+        row["left_out"] = whose(row["id"], row["email"])
+    for row in fight_rows:
+        row["left_out"] = whose(row["account_id"], row["email"])
+    return {"accounts": accounts_rows, "fights": fight_rows}
+
+
 def onboarding(jobs: list[tuple[str, dict]], days: int = 14, now: datetime | None = None) -> dict:
     """Each account made in the last `days`: the furthest step reached and where it stands now."""
     now = now or datetime.now(timezone.utc)
@@ -592,14 +641,7 @@ def onboarding(jobs: list[tuple[str, dict]], days: int = 14, now: datetime | Non
                FROM accounts a WHERE a.created_at >= ? ORDER BY a.created_at DESC""", (since,))]
         # Accounts the owner marked as their own tests (latest mark wins), and
         # the administrators themselves: left out of the numbers.
-        marked: dict[int, bool] = {}
-        for row in con.execute(
-                """SELECT resource_id, metadata_json FROM security_events
-                   WHERE event_type='admin_marked_test_account' ORDER BY id"""):
-            try:
-                marked[int(row["resource_id"])] = bool(json.loads(row["metadata_json"] or "{}").get("test"))
-            except (TypeError, ValueError):
-                continue
+        marked = _test_marks(con)
         events: dict[int, list[dict]] = {}
         signed_in: dict[int, str] = {}
         confirm_events: dict[int, list[dict]] = {}

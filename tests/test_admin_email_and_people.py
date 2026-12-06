@@ -76,6 +76,6 @@ def test_the_admin_page_shows_the_email_section_and_the_person():
         page = client.get("/admin", params={"q": email}).text
     finally:
         object.__setattr__(SETTINGS, "admin_emails", previous)
-    assert 'id="adminEmail"' in page and 'href="#adminEmail"' in page
+    assert 'id="adminEmail"' in page and 'data-fold-for="adminEmail"' in page
     assert 'class="admin-person"' in page and email in page and "Email confirmed" in page
     assert f"/admin/accounts/{created['id']}/status" in page

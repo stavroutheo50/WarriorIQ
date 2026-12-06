@@ -78,5 +78,5 @@ def test_the_admin_page_shows_counts_and_no_rate_under_20_answers(monkeypatch):
         page = client.get("/admin").text
     finally:
         object.__setattr__(SETTINGS, "admin_emails", previous)
-    assert 'id="adminAccuracy"' in page and 'href="#adminAccuracy"' in page
+    assert 'id="adminAccuracy"' in page and 'data-fold-for="adminAccuracy"' in page
     assert "right 3 of 4;" in page and "(75%)" not in page

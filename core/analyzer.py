@@ -2270,6 +2270,9 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
         # going below min_tracking_fps, and the stride stopped at that floor.
         "realtime_budget_enforced": SETTINGS.hard_realtime_budget,
         "budget_plan": quality.budget_reason,
+        # The share of the video's length the plan aimed at: 1.0, or less with
+        # the shorter-wait switch (WARRIORIQ_SHORTER_WAIT) on.
+        "budget_fraction": quality.budget_fraction,
         # Where the frame cost behind the plan came from. Two runs of one video
         # that planned different strides are explained by this field and by
         # nothing else in the report.
