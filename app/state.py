@@ -291,6 +291,45 @@ def prepare_job_run(job_id: str, patch: dict) -> str:
     return analysis_run_id
 
 
+AUTO_RESUME_LIMIT = 1
+AUTO_RESUME_MAX_AGE_SECONDS = 7 * 86400
+
+
+def resume_interrupted_job(job_id: str, patch: dict) -> str | None:
+    """Queue an interrupted analysis again by itself, once (owner, 2026-12-11).
+
+    An analysis is "interrupted" when its worker stopped reporting mid-run:
+    the analysis PC was switched off, lost power, or was restarted by
+    update-worker.bat, which stops the worker even while it is working. The
+    fight then waited for its owner to open it and press restart, and a
+    person who had closed the page never did. The fighters they picked are
+    saved, so the same analysis can start again unchanged.
+
+    Only once: a fight that is interrupted again after that may be the one
+    stopping the machine, so it waits for its owner as before. Returns the
+    new run id, or None when the job is not one to resume.
+    """
+    with _job_lock(job_id):
+        job = _read_session(job_id)
+        if not job or job.get("status") != "interrupted":
+            return None
+        if int(job.get("auto_resumes") or 0) >= AUTO_RESUME_LIMIT:
+            return None
+        if time.time() - float(job.get("updated_at_epoch") or 0) > AUTO_RESUME_MAX_AGE_SECONDS:
+            return None
+        box_a, box_b = job.get("fighter_a_box"), job.get("fighter_b_box")
+        if not (isinstance(box_a, list) and len(box_a) == 4):
+            return None
+        if not job.get("solo") and not (isinstance(box_b, list) and len(box_b) == 4):
+            return None
+        new_run_id = uuid.uuid4().hex
+        job.update({**_queued_reset(new_run_id), **patch,
+                    "auto_resumes": int(job.get("auto_resumes") or 0) + 1})
+        job["updated_at_epoch"] = time.time()
+        _remember(job_id, job)
+        return new_run_id if _write_session(job_id, job) else None
+
+
 def requeue_failed_run(job_id: str, worker_id: str, analysis_run_id: str, patch: dict) -> str | None:
     """Queue a fresh generation in place of the failed one this worker owns (owner, 2026-12-05).
 

@@ -46,6 +46,7 @@ from app.state import (
     AnalysisRunLost, AnalysisStateNotPersisted, claim_next_job, create_job, delete_job,
     analysis_run_directory, completed_artifact_directory, persist_completed_job,
     finalize_job_from_worker, get_job, list_jobs, prepare_job_run, record_worker_heartbeat, requeue_failed_run,
+    resume_interrupted_job,
     record_worker_refusal, recent_worker_refusal, clear_worker_refusal,
     start_job_run, state_generation, update_job, update_job_for_worker, wake_status, worker_status,
     worker_status_heartbeat_age,
@@ -2456,6 +2457,33 @@ def _warm_plausibility_verdicts() -> int:
     return checked
 
 
+def _resume_interrupted_analyses() -> int:
+    """Queue every interrupted analysis again, once each, while an analysis machine can take it."""
+    if SETTINGS.analysis_worker_mode == "inprocess":
+        online = True
+    else:
+        online = _worker_connected() and not recent_worker_refusal()
+    if not online:
+        return 0
+    resumed = 0
+    for job_id, job in list_jobs():
+        if job.get("status") != "interrupted":
+            continue
+        run_id = resume_interrupted_job(job_id, {"message": "Restarting your analysis: the analysis computer stopped part-way"})
+        if run_id is None:
+            continue
+        resumed += 1
+        LOGGER.info("analysis_auto_resumed job=%s", job_id)
+        if SETTINGS.analysis_worker_mode == "inprocess":
+            fresh = get_job(job_id) or job
+            req = _analysis_request(job_id, fresh, fresh["fighter_a_box"], fresh.get("fighter_b_box") or [],
+                                    fresh.get("focus_fighter") or "A")
+            executor.submit(_run_job, job_id, req, run_id)
+        else:
+            _wake_analysis_worker(job_id)
+    return resumed
+
+
 def _run_periodic_maintenance(now: float | None = None) -> None:
     """Expire guest jobs, retained videos and abandoned processing files.
 
@@ -2490,6 +2518,13 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
                     break                                                # one email covers every waiting fight
         except Exception:                                               # noqa: BLE001
             LOGGER.exception("worker_alert_sweep_failed")
+    # An analysis the PC stopped mid-way (switched off, power cut, or
+    # update-worker.bat) starts again by itself once the PC is back, instead
+    # of waiting for its owner to press restart (owner, 2026-12-11).
+    try:
+        _resume_interrupted_analyses()
+    except Exception:                                               # noqa: BLE001
+        LOGGER.exception("interrupted_resume_failed")
     if now - _last_guest_cleanup > 600:
         jobs_before_cleanup = dict(list_jobs())
         cutoff = time.time() - SETTINGS.failed_upload_retention_hours * 3600

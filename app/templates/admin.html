@@ -79,6 +79,12 @@
       </tbody></table></div>
     </div>
   </div>
+  <h3 id="adminLongWaits">Fights that waited an hour or more · last 7 days</h3>
+  <p class="small muted">From when Start was pressed to when the analysis computer picked the fight up. A fight that failed and was tried again shows only its last wait.{% if o.long_waits %} {{ o.long_waits|selectattr('bad')|list|length }} of {{ o.long_waits|length }} did not end with a report.{% endif %}</p>
+  <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Started</th><th>Waited</th><th>Account</th><th>How it ended</th><th>Analysis</th></tr></thead><tbody>
+    {% for item in o.long_waits %}<tr><td>{{ item.queued_at[:16]|replace('T',' ') }}</td><td>{% if item.waited_hours >= 48 %}{{ (item.waited_hours / 24)|round(1) }} days{% else %}{{ item.waited_hours }} h{% endif %}</td><td>{{ item.email or '—' }}</td><td>{% if item.bad %}<strong>{{ item.outcome }}</strong>{% else %}{{ item.outcome }}{% endif %}</td><td><code>{{ item.job_id }}</code></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No fight waited an hour or more.</td></tr>{% endfor %}
+  </tbody></table></div>
   <h3>Failures in the last 30 days</h3>
   {% if o.failures.reasons %}<p class="small">{% for item in o.failures.reasons %}<span class="pill">{{ item.reason|replace('_',' ') }} · {{ item.n }}</span> {% endfor %}</p>{% endif %}
   <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>When</th><th>Analysis</th><th>Account</th><th>Stage</th><th>Reason</th><th>Tries</th></tr></thead><tbody>
