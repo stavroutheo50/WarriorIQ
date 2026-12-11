@@ -68,6 +68,14 @@
         {% if o.worker_refusal %}<dt>Refused</dt><dd>{{ o.worker_refusal.worker_id }}: {{ o.worker_refusal.reason|replace('_',' ') }}</dd>{% endif %}
         {% if o.worker.missing_dependencies %}<dt>Missing</dt><dd>{{ o.worker.missing_dependencies|join(', ') }}</dd>{% endif %}
       </dl>
+      <h3 id="adminPause">Paused notice</h3>
+      {% if o.pause %}
+      <p class="small">On since {{ o.pause.paused_at[:16]|replace('T',' ') }}{% if o.pause.back_on %}, back on {{ o.pause.back_on }}{% endif %}. {% if o.pause_notice %}People see: <em>{{ o.pause_notice }}</em>{% else %}Not shown right now: the analysis computer is connected.{% endif %}</p>
+      <form method="post" action="/admin/analysis-pause"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="action" value="resume"><button class="btn secondary" type="submit">Switch the notice off</button></form>
+      {% else %}
+      <p class="small muted">When the analysis computer will be off for a while, switch this on. Uploads keep working; the upload and fighter pages say the fight will wait. Shown only while the computer is offline.</p>
+      <form class="inline-form" method="post" action="/admin/analysis-pause"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="action" value="pause"><label class="small" for="pauseBackOn">Back on (optional)</label> <input type="date" id="pauseBackOn" name="back_on"> <button class="btn secondary" type="submit">Pause analysis</button></form>
+      {% endif %}
       <h3>Jobs the site holds</h3>
       <p class="small muted">{% for status, n in o.live.counts.items() %}{{ status }} {{ n }}{% if not loop.last %} · {% endif %}{% else %}None.{% endfor %}</p>
     </div>
@@ -79,6 +87,12 @@
       </tbody></table></div>
     </div>
   </div>
+  <h3 id="adminLongWaits">Fights that waited an hour or more · last 7 days</h3>
+  <p class="small muted">From when Start was pressed to when the analysis computer picked the fight up. A fight that failed and was tried again shows only its last wait.{% if o.long_waits %} {{ o.long_waits|selectattr('bad')|list|length }} of {{ o.long_waits|length }} did not end with a report.{% endif %}</p>
+  <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Started</th><th>Waited</th><th>Account</th><th>How it ended</th><th>Analysis</th></tr></thead><tbody>
+    {% for item in o.long_waits %}<tr><td>{{ item.queued_at[:16]|replace('T',' ') }}</td><td>{% if item.waited_hours >= 48 %}{{ (item.waited_hours / 24)|round(1) }} days{% else %}{{ item.waited_hours }} h{% endif %}</td><td>{{ item.email or '—' }}</td><td>{% if item.bad %}<strong>{{ item.outcome }}</strong>{% else %}{{ item.outcome }}{% endif %}</td><td><code>{{ item.job_id }}</code></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No fight waited an hour or more.</td></tr>{% endfor %}
+  </tbody></table></div>
   <h3>Failures in the last 30 days</h3>
   {% if o.failures.reasons %}<p class="small">{% for item in o.failures.reasons %}<span class="pill">{{ item.reason|replace('_',' ') }} · {{ item.n }}</span> {% endfor %}</p>{% endif %}
   <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>When</th><th>Analysis</th><th>Account</th><th>Stage</th><th>Reason</th><th>Tries</th></tr></thead><tbody>

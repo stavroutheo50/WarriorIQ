@@ -181,6 +181,57 @@ def failures(now: datetime | None = None) -> dict:
             "reasons": [dict(item) for item in reasons], "recent": [dict(item) for item in recent]}
 
 
+LONG_WAIT_HOURS = 1
+_WAIT_OUTCOMES = {"complete": "Report ready", "error": "Failed", "interrupted": "Stopped",
+                  "queued": "Still waiting", "running": "Being analysed"}
+
+
+def long_waits(jobs: list[tuple[str, dict]], now: datetime | None = None, days: int = 7) -> list[dict]:
+    """Fights that waited an hour or more for the analysis computer, and how each ended (owner, 2026-12-11).
+
+    The PC was off for almost three days and fights piled up. The failures
+    table shows what failed and the queue what is still waiting, but not
+    which fights went through the backlog and whether each got its report.
+    Read from each job's own file: queued_at_epoch is when Start was pressed,
+    worker_started_at_epoch when the computer picked it up; a fight still
+    queued has waited until now. A fight that failed and was tried again
+    starts its clock again, so its wait shows only the last try's.
+    """
+    now_epoch = (now or datetime.now(timezone.utc)).timestamp()
+    since = now_epoch - days * 86400
+    rows = []
+    for job_id, job in jobs:
+        try:
+            queued = float(job.get("queued_at_epoch"))
+        except (TypeError, ValueError):
+            continue
+        started = job.get("worker_started_at_epoch")
+        status = str(job.get("status") or "")
+        if queued < since or (started is None and status != "queued"):
+            continue
+        waited = (float(started) if started is not None else now_epoch) - queued
+        if waited < LONG_WAIT_HOURS * 3600:
+            continue
+        owner = str(job.get("owner_key") or "")
+        account = owner.split(":", 1)[1] if owner.startswith("account:") else ""
+        rows.append({"job_id": job_id, "account_id": int(account) if account.isdigit() else None,
+                     "queued_at": _iso(datetime.fromtimestamp(queued, timezone.utc)),
+                     "waited_hours": round(waited / 3600, 1), "status": status,
+                     "outcome": _WAIT_OUTCOMES.get(status, status.replace("_", " ") or "unknown"),
+                     "bad": status not in {"complete", "queued", "running"}})
+    owners: dict[int, str] = {}
+    ids = {row["account_id"] for row in rows if row["account_id"] is not None}
+    if ids:
+        init_db()
+        with connection() as con:
+            marks = ",".join("?" * len(ids))
+            owners = {int(row["id"]): row["email"] for row in con.execute(
+                f"SELECT id, email FROM accounts WHERE id IN ({marks})", tuple(ids))}
+    for row in rows:
+        row["email"] = owners.get(row["account_id"]) if row["account_id"] is not None else "guest"
+    return sorted(rows, key=lambda row: row["queued_at"])
+
+
 def live_jobs(jobs: list[tuple[str, dict]]) -> dict:
     """The analyses the site is holding right now, by status, and the active ones."""
     counts: dict[str, int] = {}

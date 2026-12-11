@@ -40,6 +40,7 @@
     <div class="admin-tile"><span>Hands down</span><strong>{{ score.down }}</strong></div>
     <div class="admin-tile"><span>Agrees today</span><strong>{% if score.current.agree is not none %}{{ score.current.agree }}%{% else %}&ndash;{% endif %}</strong></div>
   </div>
+  {% if score.answered %}<p><a class="btn secondary" href="/admin/guard-check/answers.json">Download the answers with pose points</a> <span class="small muted">For testing other ways of measuring the guard against your answers. Body points only, no pictures; keep it private.</span></p>{% endif %}
   {% if score.answered %}<p class="small muted">With today's line ({{ score.line }}): hands up read right {{ score.current.up_right }}, hands down read right {{ score.current.down_right }}. {{ score.unclear }} "can't tell" left out.</p>{% endif %}
   {% if score.best %}
   <p>The line that agrees best with your answers is <strong>{{ score.best.line }}</strong>: {{ score.best.agree }}% agree (hands up {{ score.best.up_right }}, hands down {{ score.best.down_right }}).{% if score.best.line != score.line %} Changing it is a change to the analysis, so it needs the analysis computer updated afterwards.{% else %} Today's line is already the best one.{% endif %}</p>

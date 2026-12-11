@@ -129,6 +129,16 @@ def test_the_admin_answers_one_frame_at_a_time(admin):
     assert "1 answered" in after and _question(after) != question
     # The admin page links to it.
     assert 'href="/admin/guard-check"' in client.get("/admin").text
+    # The answer downloads with the pose around its frame (2026-12-11).
+    assert 'href="/admin/guard-check/answers.json"' in after
+    exported = client.get("/admin/guard-check/answers.json")
+    assert exported.status_code == 200 and "attachment" in exported.headers["content-disposition"]
+    rows = exported.json()["answers"]
+    assert len(rows) == 1 and rows[0]["verdict"] == "up" and rows[0]["fighter"] == question["fighter"]
+    assert rows[0]["frame"] == int(question["frame"])
+    window = rows[0]["window"]
+    assert any(w["frame"] == int(question["frame"]) for w in window)
+    assert all(abs(w["seconds"] - rows[0]["seconds"]) <= 0.5 for w in window) and len(window[0]["keypoints"]) == 17
 
 
 def test_only_admins_and_only_their_own_fights(admin):
@@ -144,3 +154,4 @@ def test_only_admins_and_only_their_own_fights(admin):
     stranger.cookies.set(web.SESSION_COOKIE, issue_session(other["id"]))
     assert stranger.get("/admin/guard-check").status_code == 404
     assert stranger.post("/admin/guard-check", data={**question, "verdict": "up"}).status_code in (403, 404)
+    assert stranger.get("/admin/guard-check/answers.json").status_code == 404
