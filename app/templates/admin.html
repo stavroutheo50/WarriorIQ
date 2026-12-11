@@ -68,6 +68,14 @@
         {% if o.worker_refusal %}<dt>Refused</dt><dd>{{ o.worker_refusal.worker_id }}: {{ o.worker_refusal.reason|replace('_',' ') }}</dd>{% endif %}
         {% if o.worker.missing_dependencies %}<dt>Missing</dt><dd>{{ o.worker.missing_dependencies|join(', ') }}</dd>{% endif %}
       </dl>
+      <h3 id="adminPause">Paused notice</h3>
+      {% if o.pause %}
+      <p class="small">On since {{ o.pause.paused_at[:16]|replace('T',' ') }}{% if o.pause.back_on %}, back on {{ o.pause.back_on }}{% endif %}. {% if o.pause_notice %}People see: <em>{{ o.pause_notice }}</em>{% else %}Not shown right now: the analysis computer is connected.{% endif %}</p>
+      <form method="post" action="/admin/analysis-pause"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="action" value="resume"><button class="btn secondary" type="submit">Switch the notice off</button></form>
+      {% else %}
+      <p class="small muted">When the analysis computer will be off for a while, switch this on. Uploads keep working; the upload and fighter pages say the fight will wait. Shown only while the computer is offline.</p>
+      <form class="inline-form" method="post" action="/admin/analysis-pause"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="action" value="pause"><label class="small" for="pauseBackOn">Back on (optional)</label> <input type="date" id="pauseBackOn" name="back_on"> <button class="btn secondary" type="submit">Pause analysis</button></form>
+      {% endif %}
       <h3>Jobs the site holds</h3>
       <p class="small muted">{% for status, n in o.live.counts.items() %}{{ status }} {{ n }}{% if not loop.last %} · {% endif %}{% else %}None.{% endfor %}</p>
     </div>

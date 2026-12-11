@@ -22,7 +22,7 @@ from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 import app.main as m
-from app import analysis_speed, guard_check, strike_marks
+from app import analysis_pause, analysis_speed, guard_check, strike_marks
 from core import guard
 
 app = m.app
@@ -55,6 +55,9 @@ def admin_page(request: Request, q: str = ""):
                 "failures": m.admin_overview.failures(),
                 "storage": m.admin_overview.storage(),
                 "live": m.admin_overview.live_jobs(m.list_jobs()),
+                # The owner's "analysis paused" switch (app/analysis_pause.py, 2026-12-11).
+                "pause": analysis_pause.get(m.OUTPUTS),
+                "pause_notice": m._analysis_pause_notice(),
                 # Fights that waited for the analysis computer, and how each ended (2026-12-11).
                 "long_waits": m.admin_overview.long_waits(m.list_jobs()),
                 # Where new accounts stop between sign-up and a report (2026-11-22).
@@ -115,6 +118,9 @@ _ADMIN_TOOL_RESULTS = {
     "indexnow_failed": "The search engines could not be reached, or the site address is not https. The security log has the reason.",
     "training_minors_removed": "Fights from under-18 accounts were taken out of training. The fights and reports themselves were kept.",
     "training_minors_none": "Nothing was removed: tick the confirmation first.",
+    "paused": "Analysis is marked as paused. People see the notice while the analysis computer is offline.",
+    "unpaused": "The paused notice is off.",
+    "pause_invalid": "That date could not be read. Pick a day with the date picker.",
     "plan_granted": "Plan given. The person was emailed if email is working; the Email section shows whether it was sent.",
     "plan_declined": "Request declined. The person's plan was not changed.",
     "plan_ended": "The plan was taken away. The person is back on the plan they pay for, or Starter.",
@@ -541,6 +547,25 @@ def admin_strike_marks_export(request: Request, job_id: str):
     return Response(content=data, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="strike-marks-{job_id}.zip"',
         "Cache-Control": "private, no-store"})
+
+
+@app.post("/admin/analysis-pause", dependencies=[Depends(m.require_csrf)])
+def admin_analysis_pause(request: Request, action: str = Form(...), back_on: str = Form("")):
+    """Switch the "analysis paused" notice on (optionally with the day it is back) or off."""
+    if not m._is_admin(request):
+        raise HTTPException(404)
+    actor = int(m._account(request)["id"])
+    if action == "pause":
+        try:
+            data = analysis_pause.set_paused(m.OUTPUTS, back_on.strip() or None, actor)
+        except ValueError:
+            return RedirectResponse("/admin?tool=pause_invalid#adminAnalysis", status_code=303)
+        m.record_security_event("admin_analysis_paused", account_id=actor, resource_type="site",
+                                metadata={"back_on": data["back_on"]})
+        return RedirectResponse("/admin?tool=paused#adminAnalysis", status_code=303)
+    analysis_pause.clear(m.OUTPUTS)
+    m.record_security_event("admin_analysis_resumed", account_id=actor, resource_type="site")
+    return RedirectResponse("/admin?tool=unpaused#adminAnalysis", status_code=303)
 
 
 @app.post("/admin/plans/grant", dependencies=[Depends(m.require_csrf)])

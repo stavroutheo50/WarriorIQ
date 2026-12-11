@@ -445,6 +445,9 @@ templates.env.globals["fight_video_accept"] = FIGHT_VIDEO_ACCEPT
 templates.env.globals["fight_video_label"] = FIGHT_VIDEO_LABEL
 templates.env.globals["allowance_column"] = allowance_column
 templates.env.globals["chunked_upload_enabled"] = SETTINGS.chunked_upload_enabled
+# The owner's "analysis paused" notice (app/analysis_pause.py), read when a page
+# shows it rather than passed through every route's context.
+templates.env.globals["analysis_pause_notice"] = lambda: _analysis_pause_notice()
 # "Sport · Date" or the event name, the library's own title (core/squad.py).
 templates.env.filters["fight_title"] = fight_title
 templates.env.globals["analysis_chip_label"] = lambda job: analysis_chip_label(job)
@@ -3943,7 +3946,22 @@ def _wake_expectation() -> str:
     return f"starts {basis} within {window}"
 
 
+def _analysis_pause_notice() -> str | None:
+    from app import analysis_pause
+
+    try:
+        return analysis_pause.notice(analysis_pause.get(OUTPUTS), bool(worker_status().get("available")))
+    except Exception:                                               # noqa: BLE001
+        LOGGER.exception("analysis_pause_notice_failed")
+        return None
+
+
 def _deferred_analysis_message() -> str:
+    # Said instead of "being woken now" when the owner has paused analysis:
+    # the PC is off on purpose and will not wake (owner, 2026-12-11).
+    paused = _analysis_pause_notice()
+    if paused:
+        return paused
     # The email is real since 2026-11-22 (_email_analysis_outcome), so the
     # page can say so: the wait has once run to 46 hours.
     return (
