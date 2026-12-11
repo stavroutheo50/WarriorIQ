@@ -45,7 +45,36 @@ MIN_ANSWERS = 40
 MIN_EACH = 8
 THRESHOLDS = tuple(round(0.4 + 0.05 * step, 2) for step in range(25))   # 0.40 .. 1.60
 
-_cache: dict[tuple[str, float], list[dict]] = {}
+_cache: dict[tuple[str, float], dict] = {}
+
+# A second way of reading the guard, tested against the first (owner,
+# 2026-12-11). The 100 answers showed raised guards read as "down" when the
+# lead hand is held out in front of the face: high, but far from the chin.
+# This one asks only how high the LOWER hand is, from the hips (0) to the
+# shoulders (1), along the fighter's own torso. On those answers, with the
+# line chosen on four fights and checked on the fifth, it agreed 80% against
+# today's 77% - but on the 16 frames where the two differ it was right 11
+# times and today's reading 5, too few to tell luck from a real gain. So the
+# check below asks only about frames where the two disagree; those are the
+# only answers that can settle it. HEIGHT_LINE was fixed before those
+# answers were asked, so they test it fairly. Nothing here changes a report.
+HEIGHT_LINE = 0.6
+DECIDE_TARGET = 20
+
+
+def hand_height(keypoints, confidence) -> float | None:
+    """How high the lower wrist is between the hips (0) and the shoulders (1); None where guard.reading gives none."""
+    value, _why = guard.reading(keypoints, confidence)
+    if value is None:
+        return None
+    import numpy as np
+
+    points = np.asarray(keypoints, dtype=np.float32)[:, :2]
+    neck, hips = (points[5] + points[6]) / 2.0, (points[11] + points[12]) / 2.0
+    torso = float(np.linalg.norm(neck - hips))
+    if torso <= 0:
+        return None
+    return min(float(hips[1] - points[i][1]) / torso for i in (9, 10))
 
 
 def is_guard_check(annotation: dict) -> bool:
@@ -63,13 +92,41 @@ def candidates(tracking: Path) -> list[dict]:
     Each is {"frame", "seconds", "fighter", "box", "reading", "raw"}: "reading"
     is the smoothed value the report classifies, "raw" this frame's own.
     """
+    return _cached(tracking)["picked"]
+
+
+def all_readings(tracking: Path) -> dict[str, list[dict]]:
+    """Every frame with a reading, per fighter, with both measures smoothed."""
+    return _cached(tracking)["readings"]
+
+
+def _cached(tracking: Path) -> dict:
     if not tracking.is_file():
-        return []
+        return {"picked": [], "readings": {"A": [], "B": []}}
     key = (str(tracking), tracking.stat().st_mtime)
     if key not in _cache:
-        _cache.clear()
-        _cache[key] = _pick(_readings(tracking))
+        if len(_cache) > 8:
+            _cache.clear()
+        readings = _readings(tracking)
+        _cache[key] = {"picked": _pick(readings), "readings": readings}
     return _cache[key]
+
+
+def disagrees(row: dict) -> bool:
+    """Today's reading and the hand height say different things on this frame."""
+    return row.get("height") is not None and (row["reading"] <= guard.HANDS_UP) != (row["height"] >= HEIGHT_LINE)
+
+
+def disagreements(tracking: Path) -> list[dict]:
+    """Frames where the two measures disagree, at least SPACING_SECONDS apart per fighter."""
+    out = []
+    for side, rows in all_readings(tracking).items():
+        last = -SPACING_SECONDS
+        for row in rows:
+            if disagrees(row) and row["seconds"] - last >= SPACING_SECONDS:
+                out.append(row)
+                last = row["seconds"]
+    return sorted(out, key=lambda row: (row["seconds"], row["fighter"]))
 
 
 def _readings(tracking: Path) -> dict[str, list[dict]]:
@@ -89,12 +146,17 @@ def _readings(tracking: Path) -> dict[str, list[dict]]:
                     continue
                 out[side].append({"frame": int(record.get("source_frame") or 0),
                                   "seconds": float(record.get("time_seconds") or 0.0),
-                                  "fighter": side, "box": [float(v) for v in box[:4]], "raw": value})
+                                  "fighter": side, "box": [float(v) for v in box[:4]], "raw": value,
+                                  "raw_height": hand_height(observation.get("keypoints"),
+                                                            observation.get("keypoint_conf"))})
     for rows in out.values():
         if rows:
-            smoothed = guard._smoothed([row["seconds"] for row in rows], [row["raw"] for row in rows])
-            for row, value in zip(rows, smoothed):
+            times = [row["seconds"] for row in rows]
+            for row, value in zip(rows, guard._smoothed(times, [row["raw"] for row in rows])):
                 row["reading"] = value
+            heights = [row["raw_height"] if row["raw_height"] is not None else float("nan") for row in rows]
+            for row, value in zip(rows, guard._smoothed(times, heights)):
+                row["height"] = None if value != value else value
     return out
 
 
@@ -162,6 +224,30 @@ def _agreement(pairs: list[tuple[float, bool]], line: float) -> dict:
     return {"line": line, "agree": round(100.0 * hits / total, 1) if total else None,
             "up_right": f"{sum(up)}/{len(up)}", "down_right": f"{sum(down)}/{len(down)}",
             "balanced": round(100.0 * sum(rates) / len(rates), 1) if rates else 0.0}
+
+
+def decide_score(annotations: list[dict], readings_by_job: dict[str, dict[str, list[dict]]]) -> dict:
+    """On answered frames where the two measures disagree: how often each was right."""
+    lookup = {(job, row["fighter"], row["frame"]): row
+              for job, readings in readings_by_job.items() for rows in readings.values() for row in rows}
+    height_right = today_right = new = 0
+    for item in annotations:
+        if not is_guard_check(item):
+            continue
+        predicted, verdict = item.get("predicted") or {}, (item.get("corrected") or {}).get("guard")
+        row = lookup.get((item["job_id"], predicted.get("fighter"), predicted.get("frame")))
+        if row is None or not disagrees(row):
+            continue
+        if "height_line" in predicted:
+            new += 1                                 # asked in the settle-it round, "can't tell" included
+        if verdict not in {"up", "down"}:
+            continue
+        if (row["height"] >= HEIGHT_LINE) == (verdict == "up"):
+            height_right += 1
+        else:
+            today_right += 1
+    return {"answered": height_right + today_right, "height_right": height_right, "today_right": today_right,
+            "asked": new, "target": DECIDE_TARGET, "line": HEIGHT_LINE}
 
 
 # Each answer carries the reading it was compared with, but not the body
