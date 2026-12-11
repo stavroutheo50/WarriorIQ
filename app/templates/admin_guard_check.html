@@ -7,8 +7,15 @@
     the guard reading (core/guard.py). The answers never change a report. -#}
 <header class="archive-hero"><div><div class="eyebrow">Admin · Guard check</div><h1>Are the hands up?</h1><p>Look at the fighter in the yellow box. Hands up means both hands are by the face, guarding the chin. Your answers measure how often WarriorIQ's guard reading is right. They never change a report.</p><p class="small"><a class="text-link" href="/admin#adminAccuracy">Back to admin</a></p></div></header>
 
+{% set ds = decide_score %}
 <section class="card admin-section" id="guardQuestion" aria-labelledby="guardQuestionTitle">
+  {% if decide %}
+  <div class="eyebrow">Settle it · {{ ds.asked }} of {{ ds.target }} answered</div>
+  <p class="small">Only frames where today's guard reading and the new "hand height" reading disagree. Answer what you see; nothing tells you which reading said what. <a class="text-link" href="/admin/guard-check">Back to the usual frames</a></p>
+  {% else %}
   <div class="eyebrow">{{ done }} answered{% if total %} · {{ total - done if total > done else 0 }} left{% endif %}</div>
+  {% if ds.asked < ds.target %}<p><a class="btn" href="/admin/guard-check?decide=1">Settle it: {{ ds.target - ds.asked }} frames left</a> <span class="small muted">Only frames where the two guard readings disagree.</span></p>{% endif %}
+  {% endif %}
   {% if question %}
   <h2 id="guardQuestionTitle">Fighter {{ question.fighter }} at {{ (question.seconds // 60)|int }}:{{ '%02d'|format((question.seconds % 60)|int) }}</h2>
   <p class="small muted">{{ question.fight.created_at[:10] }} · {{ question.fight.ruleset }} · {{ question.fight.original_name }}</p>
@@ -18,11 +25,15 @@
     <input type="hidden" name="job_id" value="{{ question.job_id }}">
     <input type="hidden" name="fighter" value="{{ question.fighter }}">
     <input type="hidden" name="frame" value="{{ question.frame }}">
+    {% if decide %}<input type="hidden" name="decide" value="1">{% endif %}
     <button class="btn" type="submit" name="verdict" value="up">Hands up</button>
     <button class="btn" type="submit" name="verdict" value="down">Hands down</button>
     <button class="btn secondary" type="submit" name="verdict" value="unclear">Can't tell</button>
   </form>
   <p class="small muted">"Can't tell" is right when a hand is hidden, the box is on the wrong person, or the fighter is mid-strike. Those frames are left out of the score.</p>
+  {% elif decide %}
+  <h2 id="guardQuestionTitle">{% if ds.asked >= ds.target %}Done, thank you{% else %}No more frames where they disagree{% endif %}</h2>
+  <p>The result is below.</p>
   {% elif fights %}
   <h2 id="guardQuestionTitle">All done</h2>
   <p>Every frame from your fights has an answer. Analyse another of your own fights to get more.</p>
@@ -42,6 +53,11 @@
   </div>
   {% if score.answered %}<p><a class="btn secondary" href="/admin/guard-check/answers.json">Download the answers with pose points</a> <span class="small muted">For testing other ways of measuring the guard against your answers. Body points only, no pictures; keep it private.</span></p>{% endif %}
   {% if score.answered %}<p class="small muted">With today's line ({{ score.line }}): hands up read right {{ score.current.up_right }}, hands down read right {{ score.current.down_right }}. {{ score.unclear }} "can't tell" left out.</p>{% endif %}
+  {% if ds.answered %}
+  <h3>Today's reading against hand height</h3>
+  <p>On the {{ ds.answered }} answered frames where the two disagree (your earlier answers included): <strong>hand height right {{ ds.height_right }}</strong>, <strong>today's reading right {{ ds.today_right }}</strong>.</p>
+  {% if ds.asked >= ds.target %}<p class="small muted">Enough to decide. Hand height replaces today's reading only if it is clearly ahead: that changes the analysis, so the analysis computer needs updating afterwards.</p>{% endif %}
+  {% endif %}
   {% if score.best %}
   <p>The line that agrees best with your answers is <strong>{{ score.best.line }}</strong>: {{ score.best.agree }}% agree (hands up {{ score.best.up_right }}, hands down {{ score.best.down_right }}).{% if score.best.line != score.line %} Changing it is a change to the analysis, so it needs the analysis computer updated afterwards.{% else %} Today's line is already the best one.{% endif %}</p>
   {% else %}

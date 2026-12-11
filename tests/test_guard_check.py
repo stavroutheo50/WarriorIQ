@@ -155,3 +155,33 @@ def test_only_admins_and_only_their_own_fights(admin):
     assert stranger.get("/admin/guard-check").status_code == 404
     assert stranger.post("/admin/guard-check", data={**question, "verdict": "up"}).status_code in (403, 404)
     assert stranger.get("/admin/guard-check/answers.json").status_code == 404
+
+
+def test_hand_height_and_the_frames_where_the_two_readings_disagree(tmp_path):
+    # Wrists straight below the chin: hips at y 180, shoulders at 100, so
+    # height = (180 - wrist_y) / 80, and today's reading is `distance`.
+    keypoints, confidence = _pose(0.5)
+    assert guard_check.hand_height(keypoints, confidence) == pytest.approx((180 - (67.5 + 32)) / 80)
+    assert guard_check.hand_height(*_pose(0.5)[:1], [0.0] * 17) is None
+    rows = guard_check.disagreements(_tracking(tmp_path / "tracking.jsonl"))
+    assert rows and all(guard_check.disagrees(row) for row in rows)
+    # Only between today's line (0.9) and the distance where hand height reaches 0.6 (1.0075).
+    assert all(guard.HANDS_UP < row["reading"] < 1.01 for row in rows)
+
+
+def test_the_settle_it_round_asks_only_disagreement_frames(admin):
+    client, mine, _theirs, _other = admin
+    page = client.get("/admin/guard-check")
+    assert 'href="/admin/guard-check?decide=1"' in page.text
+    page = client.get("/admin/guard-check?decide=1")
+    assert "Settle it · 0 of 20 answered" in page.text
+    question = _question(page.text)
+    assert 'name="decide" value="1"' in page.text
+    saved = client.post("/admin/guard-check", data={**question, "verdict": "up", "decide": "1"},
+                        follow_redirects=False)
+    assert saved.headers["location"] == "/admin/guard-check?decide=1"
+    stored = [item for item in db.get_annotations(mine) if guard_check.is_guard_check(item)]
+    assert stored[0]["predicted"]["height_line"] == guard_check.HEIGHT_LINE
+    after = client.get("/admin/guard-check?decide=1").text
+    assert "Settle it · 1 of 20 answered" in after and _question(after) != question
+    assert "hand height right 1</strong>" in after and "reading right 0</strong>" in after

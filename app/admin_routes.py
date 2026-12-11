@@ -368,28 +368,49 @@ def _guard_fights(request: Request) -> list[dict]:
 
 
 def _guard_question(item: dict, frame: int, fighter: str) -> dict | None:
-    return next((row for row in guard_check.candidates(item["tracking"])
-                 if row["frame"] == int(frame) and row["fighter"] == fighter), None)
+    """A frame this page asks about: one of the usual picks, or one where the two readings disagree."""
+    rows = guard_check.candidates(item["tracking"]) + guard_check.disagreements(item["tracking"])
+    return next((row for row in rows if row["frame"] == int(frame) and row["fighter"] == fighter), None)
 
 
 @app.get("/admin/guard-check", response_class=HTMLResponse)
-def admin_guard_check(request: Request):
+def admin_guard_check(request: Request, decide: int = 0):
     if not m._is_admin(request):
         raise HTTPException(404)
     fights = _guard_fights(request)
     job_ids = {item["fight"]["job_id"] for item in fights}
     annotations = [item for item in m.list_annotations() if item["job_id"] in job_ids]
     done = guard_check.answered(annotations)
+
+    def unanswered(job_id: str, row: dict) -> bool:
+        return (job_id, round(guard_check.answer_time(row["seconds"], row["fighter"]), 4)) not in done
+
+    decide_score = guard_check.decide_score(
+        annotations, {item["fight"]["job_id"]: guard_check.all_readings(item["tracking"]) for item in fights})
     question, total = None, 0
-    for item in fights:
-        job_id = item["fight"]["job_id"]
-        for row in guard_check.candidates(item["tracking"]):
-            total += 1
-            if question is None and (job_id, round(guard_check.answer_time(row["seconds"], row["fighter"]), 4)) not in done:
-                question = {**row, "job_id": job_id, "fight": item["fight"]}
+    if decide:
+        # Settle it (owner, 2026-12-11): only frames where today's reading and
+        # the hand height disagree, taken from each fight in turn so the
+        # answers do not all come from one video.
+        pools = [[{**row, "job_id": item["fight"]["job_id"], "fight": item["fight"]}
+                  for row in guard_check.disagreements(item["tracking"]) if unanswered(item["fight"]["job_id"], row)]
+                 for item in fights]
+        total = sum(len(pool) for pool in pools)
+        nonempty = [pool for pool in pools if pool]
+        if decide_score["asked"] < guard_check.DECIDE_TARGET and nonempty:
+            turn = decide_score["asked"]
+            pool = nonempty[turn % len(nonempty)]
+            question = pool[(turn // len(nonempty)) * len(pool) // guard_check.DECIDE_TARGET % len(pool)]
+    else:
+        for item in fights:
+            job_id = item["fight"]["job_id"]
+            for row in guard_check.candidates(item["tracking"]):
+                total += 1
+                if question is None and unanswered(job_id, row):
+                    question = {**row, "job_id": job_id, "fight": item["fight"]}
     return m.templates.TemplateResponse(request=request, name="admin_guard_check.html", context={
-        "request": request, "question": question, "total": total, "done": len(done),
-        "score": guard_check.score(annotations), "fights": len(fights)})
+        "request": request, "question": question, "total": total, "done": len(done), "decide": bool(decide),
+        "decide_score": decide_score, "score": guard_check.score(annotations), "fights": len(fights)})
 
 
 @app.get("/admin/guard-check/answers.json", include_in_schema=False)
@@ -440,7 +461,7 @@ def admin_guard_still(request: Request, job_id: str, fighter: str, frame: int):
 
 @app.post("/admin/guard-check", dependencies=[Depends(m.require_csrf)])
 def admin_guard_answer(request: Request, job_id: str = Form(...), fighter: str = Form(...),
-                       frame: int = Form(...), verdict: str = Form(...)):
+                       frame: int = Form(...), verdict: str = Form(...), decide: str = Form("")):
     if not m._is_admin(request):
         raise HTTPException(404)
     item = next((item for item in _guard_fights(request) if item["fight"]["job_id"] == job_id), None)
@@ -449,9 +470,10 @@ def admin_guard_answer(request: Request, job_id: str = Form(...), fighter: str =
         raise HTTPException(400, "Invalid answer")
     m.save_annotation(job_id, guard_check.answer_time(row["seconds"], fighter), item["fight"].get("ruleset") or "K1",
                       {"event": "guard", "fighter": fighter, "frame": row["frame"], "reading": row["reading"],
-                       "raw": row["raw"], "line": guard.HANDS_UP, "definition": guard.GUARD_DEFINITION},
+                       "raw": row["raw"], "line": guard.HANDS_UP, "definition": guard.GUARD_DEFINITION,
+                       "height": row.get("height"), "height_line": guard_check.HEIGHT_LINE},
                       {"source": guard_check.SOURCE, "fighter": fighter, "guard": verdict})
-    return RedirectResponse("/admin/guard-check", status_code=303)
+    return RedirectResponse("/admin/guard-check?decide=1" if decide else "/admin/guard-check", status_code=303)
 
 
 # ---- Strike marking (owner, 2026-12-06: "build it") ----------------------------
