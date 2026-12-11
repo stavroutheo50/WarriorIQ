@@ -162,3 +162,50 @@ def _agreement(pairs: list[tuple[float, bool]], line: float) -> dict:
     return {"line": line, "agree": round(100.0 * hits / total, 1) if total else None,
             "up_right": f"{sum(up)}/{len(up)}", "down_right": f"{sum(down)}/{len(down)}",
             "balanced": round(100.0 * sum(rates) / len(rates), 1) if rates else 0.0}
+
+
+# Each answer carries the reading it was compared with, but not the body
+# points behind it, so "why is a raised guard read as down?" could not be
+# answered from the answers alone (owner, 2026-12-11: 19 of 36 hands-up
+# answers read above the line). The export pairs every answer with the
+# fighter's pose over the smoothing window around that frame, so other ways
+# of measuring the guard can be tested against the same answers offline.
+EXPORT_WINDOW_SECONDS = 0.5
+
+
+def export(annotations: list[dict], tracking_by_job: dict[str, Path]) -> dict:
+    """Every guard answer with the answered fighter's keypoints around that frame."""
+    wanted: dict[str, list[dict]] = {}
+    for item in annotations:
+        if not is_guard_check(item):
+            continue
+        predicted, corrected = item.get("predicted") or {}, item.get("corrected") or {}
+        if item["job_id"] in tracking_by_job and predicted.get("fighter") in ("A", "B"):
+            wanted.setdefault(item["job_id"], []).append({
+                "job_id": item["job_id"], "fighter": predicted["fighter"], "frame": predicted.get("frame"),
+                "seconds": round(float(item["event_time"]) - TIME_OFFSET[predicted["fighter"]], 3),
+                "verdict": corrected.get("guard"), "reading": predicted.get("reading"), "raw": predicted.get("raw"),
+                "line": predicted.get("line"), "definition": predicted.get("definition"), "window": []})
+    for job_id, answers in wanted.items():
+        tracking = tracking_by_job[job_id]
+        if not tracking.is_file():
+            continue
+        with tracking.open(encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                record = json.loads(line)
+                seconds = float(record.get("time_seconds") or 0.0)
+                for answer in answers:
+                    if abs(seconds - answer["seconds"]) > EXPORT_WINDOW_SECONDS:
+                        continue
+                    observation = (record.get(f"fighter_{answer['fighter']}") or {}).get("observation") or {}
+                    if observation.get("keypoints") is None:
+                        continue
+                    answer["window"].append({"frame": int(record.get("source_frame") or 0), "seconds": seconds,
+                                             "keypoints": observation.get("keypoints"),
+                                             "keypoint_conf": observation.get("keypoint_conf"),
+                                             "box": observation.get("box")})
+    rows = [answer for answers in wanted.values() for answer in answers]
+    return {"version": 1, "hands_up_line": guard.HANDS_UP, "definition": guard.GUARD_DEFINITION,
+            "window_seconds": EXPORT_WINDOW_SECONDS, "answers": sorted(rows, key=lambda r: (r["job_id"], r["seconds"]))}

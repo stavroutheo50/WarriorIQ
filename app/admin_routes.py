@@ -392,6 +392,19 @@ def admin_guard_check(request: Request):
         "score": guard_check.score(annotations), "fights": len(fights)})
 
 
+@app.get("/admin/guard-check/answers.json", include_in_schema=False)
+def admin_guard_export(request: Request):
+    """The guard answers with the pose points behind each, to test other guard measurements on."""
+    if not m._is_admin(request):
+        raise HTTPException(404)
+    fights = _guard_fights(request)
+    tracking = {item["fight"]["job_id"]: item["tracking"] for item in fights}
+    annotations = [item for item in m.list_annotations() if item["job_id"] in tracking]
+    data = guard_check.export(annotations, tracking)
+    return Response(content=json.dumps(data), media_type="application/json", headers={
+        "Content-Disposition": 'attachment; filename="guard-answers.json"', "Cache-Control": "private, no-store"})
+
+
 @app.get("/admin/guard-check/{job_id}/{fighter}/{frame}.jpg", include_in_schema=False)
 def admin_guard_still(request: Request, job_id: str, fighter: str, frame: int):
     """The frame a guard question is asked on, with only that fighter boxed."""
