@@ -1076,13 +1076,15 @@ class AccountAndProductIntegrationTests(unittest.TestCase):
                 patch.object(webapp.executor, "submit") as submit:
             response = self.client.post("/api/start/emptybox1", json=boxes)
         self.assertEqual(response.status_code, 400)
-        self.assertIn("No person was found inside the Fighter B box", response.json()["detail"])
+        self.assertIn("Is there a fighter in the Fighter B box?", response.json()["detail"])
+        self.assertEqual(response.json()["boxes"], ["B"])
         submit.assert_not_called()
 
         # A blank card: nobody anywhere.
         with patch.object(webapp, "detect_people_in_frame", return_value=[]):
             response = self.client.post("/api/start/emptybox1", json=boxes)
-        self.assertIn("Fighter A or the Fighter B box", response.json()["detail"])
+        self.assertIn("Are there fighters in the Fighter A and Fighter B boxes?", response.json()["detail"])
+        self.assertEqual(response.json()["boxes"], ["A", "B"])
 
         # A person standing beside the box, not in it, does not count.
         beside = [{"box": [95, 50, 235, 335], "confidence": 0.9},
@@ -1141,7 +1143,7 @@ class AccountAndProductIntegrationTests(unittest.TestCase):
             response = self.client.post("/api/start/solo2", json={
                 "fighter_a_box": [80, 40, 250, 340], "solo": True})
         self.assertEqual(response.status_code, 400)
-        self.assertIn("No person was found", response.json()["detail"])
+        self.assertIn("Is there a person in the box?", response.json()["detail"])
         submit.assert_not_called()
 
     def test_a_refused_box_can_be_started_anyway_when_someone_is_there(self):
@@ -1176,6 +1178,9 @@ class AccountAndProductIntegrationTests(unittest.TestCase):
         self.assertIn("data.start_anyway", page)
         self.assertIn("confirm_person_in_box:confirmPerson", page)
         self.assertIn("startAnalysis(true)", page)
+        # Asked as a question with a redraw button, not an error (2026-12-12).
+        self.assertIn("personQuestionButtons(error.boxes)", page)
+        self.assertIn("Redraw Fighter B", page)
 
     def test_two_fighters_still_need_two_boxes(self):
         self._selection_job("solo3")
