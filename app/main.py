@@ -43,6 +43,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.base_client.errors import OAuthError
 
 from app.state import (
+    plausible_job_id,
     AnalysisRunLost, AnalysisStateNotPersisted, claim_next_job, create_job, delete_job,
     analysis_run_directory, completed_artifact_directory, persist_completed_job,
     finalize_job_from_worker, get_job, list_jobs, prepare_job_run, record_worker_heartbeat, requeue_failed_run,
@@ -1833,6 +1834,8 @@ def _queue_transactional_notice(
 
 
 def _authorized_job(request: Request, job_id: str) -> dict | None:
+    if not plausible_job_id(job_id):
+        return None
     job = get_job(job_id)
     if job:
         return job if job.get("owner_key") == _owner_key(request) else None
@@ -4459,7 +4462,12 @@ def invite_page(request: Request, code: str):
     inviter_id = referrals.read_code(code, _session_secret())
     inviter = get_account(inviter_id) if inviter_id is not None else None
     if not inviter or inviter.get("account_status", "active") != "active":
-        return RedirectResponse("/", status_code=303)
+        # Say so rather than drop the person on the home page with no word
+        # (QA, 2026-12-12). No cookie: there is nobody to credit.
+        if _account(request):
+            return RedirectResponse("/camp", status_code=303)
+        return templates.TemplateResponse(request=request, name="invite.html", status_code=404, context={
+            "request": request, "inviter_name": None, "signed_in": False, "invalid": True})
     if _account(request):
         # Already has an account: an invite is for someone new.
         return RedirectResponse("/camp", status_code=303)
@@ -10702,7 +10710,23 @@ def save_cookie_preferences(
         max_age=60 * 60 * 24 * 365,
         httponly=True, samesite="lax", secure=_request_is_secure(request),
     )
+    if not analytics:
+        _clear_analytics_cookies(request, response)
     return response
+
+
+def _clear_analytics_cookies(request: Request, response: Response) -> None:
+    """Withdrawing consent also removes the Google Analytics cookies already set
+    (QA, 2026-12-12: _ga and _ga_<id> stayed after "off" was saved). gtag sets
+    them on the site's own domain (".warrioriq.eu"), so they are expired both
+    there and on the exact host."""
+    host = (request.url.hostname or "").lower()
+    site = host[4:] if host.startswith("www.") else host
+    for name in request.cookies:
+        if name in {"_ga", "_gid", "_gat"} or name.startswith(("_ga_", "_gat_")):
+            response.delete_cookie(name, path="/")
+            if site and "." in site:
+                response.delete_cookie(name, path="/", domain=f".{site}")
 
 
 @app.get("/policies", response_class=HTMLResponse)
