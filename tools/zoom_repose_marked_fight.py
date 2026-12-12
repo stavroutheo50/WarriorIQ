@@ -78,6 +78,30 @@ def assign(detections: list[dict], a_box, b_box, min_iou: float = MIN_IOU) -> tu
     return best
 
 
+class TimeMatcher:
+    """Which track record, if any, a decoded frame belongs to, by timestamp.
+
+    Fed every frame's time in order; answers a record once, for the first frame
+    within half a frame of its time, and skips records the file has no frame for.
+    """
+
+    def __init__(self, record_times: list[float], tolerance: float):
+        self.order = sorted(range(len(record_times)), key=lambda n: record_times[n])
+        self.times, self.tolerance, self.position = record_times, tolerance, 0
+
+    @property
+    def done(self) -> bool:
+        return self.position >= len(self.order)
+
+    def take(self, seconds: float) -> int | None:
+        while not self.done and self.times[self.order[self.position]] < seconds - self.tolerance:
+            self.position += 1
+        if self.done or seconds < self.times[self.order[self.position]] - self.tolerance:
+            return None
+        self.position += 1
+        return self.order[self.position - 1]
+
+
 def rewrite(record: dict, new_a: dict | None, new_b: dict | None) -> dict:
     """The record with re-read skeletons in place; boxes, names and ids as tracked."""
     record = json.loads(json.dumps(record))
@@ -159,25 +183,23 @@ def main(argv: list[str] | None = None) -> int:
 
     with gzip.open(track, "rt", encoding="utf-8") as handle:
         records = [json.loads(line) for line in handle]
-    wanted = {r["source_frame"]: n for n, r in enumerate(records)}
     capture = cv2.VideoCapture(str(video))
-    fps = capture.get(cv2.CAP_PROP_FPS) or 0.0
-    first = records[0]
-    if fps and abs(first["source_frame"] / fps - first["time_seconds"]) > 0.1:
-        print(f"Warning: frame {first['source_frame']} at {fps:.2f} fps is {first['source_frame'] / fps:.2f} s, "
-              f"but the track says {first['time_seconds']:.2f} s. Is this the same video?")
+    fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
     model = YOLO(_model_path(), task="pose")
     device = 0 if torch.cuda.is_available() else "cpu"
     print(f"Re-reading {len(records)} frames of {video.name} ({args.mode}, imgsz {args.imgsz}, "
           f"{'GPU' if device == 0 else 'CPU'})...", flush=True)
 
-    out_records, replaced, both_seen = list(records), {"A": 0, "B": 0}, 0
-    frame_number, last = -1, max(wanted)
-    while frame_number < last:
-        if not capture.grab():
-            break
-        frame_number += 1
-        n = wanted.get(frame_number)
+    # Frames are found by time, not number. The analysis jumps to its start by
+    # frame number and counts from there, and on a variable-frame-rate phone
+    # video that jump lands elsewhere, so its source_frame drifts from the
+    # file's real frame numbers. Its time_seconds is the decoded frame's own
+    # timestamp and is exact.
+    out_records, replaced, both_seen, offsets = list(records), {"A": 0, "B": 0}, 0, []
+    matcher = TimeMatcher([r["time_seconds"] for r in records], 0.5 / fps)
+    while not matcher.done and capture.grab():
+        seconds = capture.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+        n = matcher.take(seconds)
         if n is None:
             continue
         record = records[n]
@@ -186,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
         if not (a_box and b_box):
             continue
         both_seen += 1
+        offsets.append(abs(seconds - record["time_seconds"]))
         ok, frame = capture.retrieve()
         if not ok:
             continue
@@ -216,6 +239,11 @@ def main(argv: list[str] | None = None) -> int:
                                      encoding="utf-8")
     print(f"Wrote {out} - both fighters seen in {both_seen} frames; new skeleton for A in {replaced['A']}, "
           f"B in {replaced['B']}; joint gate held {held} joints. Now run tools/benchmark_dense_strikes.py.")
+    if offsets:
+        worst = sorted(offsets)[int(0.99 * (len(offsets) - 1))]
+        print(f"Frames matched to the track's times within {worst * 1000:.0f} ms (99% of them).")
+        if worst > matcher.tolerance:
+            print("Warning: frames did not line up with the track's times. Is this the same video?")
     return 0
 
 
