@@ -19,10 +19,18 @@
   display: none;
 }
 
-/* The way past a "No person was found" refusal (select.html). */
-.start-feedback .start-anyway {
-  display: block;
-  margin-top: 10px;
+/* "Is there a fighter in the box?" asked as a question, not an error (2026-12-12). */
+.start-feedback.is-question {
+  border-color: var(--wiq-line);
+  color: var(--wiq-text);
+  font-size: 14px;
+}
+
+.start-question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .selection-edit-actions {

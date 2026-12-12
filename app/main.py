@@ -7176,11 +7176,15 @@ def start(request: Request, job_id: str, payload: StartPayload):
     if empty and payload.confirm_person_in_box:
         LOGGER.info("selection_person_check_overridden job=%s boxes=%s", job_id, ",".join(empty))
     elif empty:
+        question = (f"Is there a fighter in the {empty[0]} box? Our quick check could not see one"
+                    if len(empty) == 1 else
+                    "Are there fighters in the Fighter A and Fighter B boxes? Our quick check could not see them")
         return _no_person_refusal(
             request,
-            f"No person was found inside the {' or the '.join(empty)} box. Draw each box around a "
-            "fighter's whole body - WarriorIQ cannot follow a punch bag, a title card or an empty "
-            "part of the frame. If the fighters are hard to see here, pick a clearer moment.")
+            f"{question} - a dark or small picture can hide a fighter from it. If they are there, press "
+            "Start anyway. If a box is around a bag, a title card or empty floor, redraw it around the "
+            "fighter's whole body.",
+            boxes=[label.removeprefix("Fighter ") for label in empty])
     kit = kit_similarity(chosen_frame, fighter_a_box, fighter_b_box)
     alike = None if kit is None else kit["similarity"]
     # Warned, never refused. Most footage is not shot for us, and a user with a
@@ -7277,14 +7281,21 @@ def _apply_trim(job_id: str, job: dict, start: float | None, end: float | None) 
     return {**job, **patch}
 
 
-def _no_person_refusal(request: Request, message: str) -> JSONResponse:
+def _no_person_refusal(request: Request, message: str, boxes: list[str] | None = None) -> JSONResponse:
     """The box-has-nobody refusal, with the way past it when the detector is wrong.
 
     ``start_anyway`` tells the select page to offer "Start anyway", which
-    resends with ``confirm_person_in_box``. A plain 400 with ``detail``, so a
-    client that does not know the flag still shows the message as before.
+    resends with ``confirm_person_in_box``; ``boxes`` names the boxes the
+    check saw nobody in ("A", "B"), so the page can offer to redraw just
+    those. A plain 400 with ``detail``, so a client that does not know the
+    flags still shows the message as before.
+
+    Asked as a question since 2026-12-12 (owner's funnel: about 6 of 47 new
+    accounts in two weeks met it, some 3-5 times, and one gave up there -
+    each had boxed a real fighter the light detector missed). The analysis's
+    own seed check still stops a box with nobody in it.
     """
-    return _refusal(request, message, 400, start_anyway=True)
+    return _refusal(request, message, 400, start_anyway=True, boxes=boxes or ["A"])
 
 
 def _start_solo(request: Request, job_id: str, job: dict, fighter_a_box: list[float],
@@ -7298,9 +7309,10 @@ def _start_solo(request: Request, job_id: str, job: dict, fighter_a_box: list[fl
         else:
             return _no_person_refusal(
                 request,
-                "No person was found inside the box. Draw it around the whole body of the person "
-                "training - WarriorIQ cannot follow a punch bag, a title card or an empty part of "
-                "the frame.")
+                "Is there a person in the box? Our quick check could not see one - a dark or small "
+                "picture can hide someone from it. If they are there, press Start anyway. If the box is "
+                "around a bag or empty floor, redraw it around the whole body of the person training.",
+                boxes=["A"])
     _save_fighter_portrait(job_id, "A", fighter_a_box)
     req = _analysis_request(job_id, {**job, "solo": True}, fighter_a_box, [], "A")
     if job.get("account_id") and not job.get("usage_reserved"):
