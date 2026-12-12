@@ -328,6 +328,7 @@
   const EMPTY_HINT={{fight_video_label|tojson}}+' — up to '+fmtMB(UPLOAD_LIMIT);
   // The worker's own probe thresholds, from core/preflight_client.py.
   const PREFLIGHT_LIMITS={{preflight_limits|safe}};
+  const LOW_RES_EDGE={{ low_resolution_edge|int }};
   const fileProblem=(f)=>{
     // The extension decides as well as the type: a browser labels an Ogg video
     // "audio/ogg" or "application/ogg", and .ogv was refused as "not a video".
@@ -362,6 +363,11 @@
       // One frame of tolerance: a two-second clip often reports 1.97 s.
       if(seconds<PREFLIGHT_LIMITS.min_usable_seconds-0.05){rejectFile(`This clip is ${seconds.toFixed(1)} seconds long. WarriorIQ needs at least ${PREFLIGHT_LIMITS.min_usable_seconds} seconds of video to measure anything.`);return}
       const mins=Math.floor(seconds/60),secs=String(Math.round(seconds%60)).padStart(2,'0');
+      // A small picture, said before the upload rather than after it (owner,
+      // 2026-12-12: a 220-pixel-tall fight came back with fighters mixed up and
+      // no score). The same size the fighter step warns about (_small_video).
+      // Not refused: it can still be analysed, and it may be all they have.
+      if(Math.max(probe.videoWidth,probe.videoHeight)<LOW_RES_EDGE){fileStatus.textContent=`${mins}:${secs} — ${fmtMB(f.size)} — this video is small (${probe.videoWidth}×${probe.videoHeight}). Fighters may get mixed up and some numbers may not be shown. If it was sent through WhatsApp or another app, upload the original file from the phone that filmed it. You can still upload this one.`;fileStatus.dataset.tone='warn';return}
       if(seconds<SHORT_FIGHT_SECONDS){fileStatus.textContent=`${mins}:${secs} — ${fmtMB(f.size)} — ready to upload. A clip this short gives only a few numbers; the report says how much fight it found.`;fileStatus.dataset.tone='warn';return}
       // A big file keeps its size advice (how long it takes, and the camera
       // setting that halves the next one): this line used to replace it a

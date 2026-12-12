@@ -456,6 +456,9 @@ templates.env.globals["fight_video_extensions"] = sorted(FIGHT_VIDEO_EXTENSIONS)
 # The pre-upload check compares footage against the same numbers the worker's
 # probe uses, rather than a second set copied into JavaScript.
 templates.env.globals["preflight_limits"] = json.dumps(client_thresholds())
+# The long edge below which a video counts as small (_small_video), for the
+# upload page to say so when the file is chosen, before it is sent.
+templates.env.globals["low_resolution_edge"] = int(SETTINGS.low_resolution_edge)
 # One name, one definition and one reference per measurement, so the report
 # cannot call the same number three things in three sections.
 templates.env.globals["metric_catalog"] = METRIC_CATALOG
