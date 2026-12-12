@@ -253,7 +253,21 @@ def update_job(job_id: str, patch: dict) -> bool:
         return _write_session(job_id, job)
 
 
+# Real job ids are 12 hex characters. Anything that could not be one folder
+# name is no job: a 300-character id in a URL made the folder check itself
+# fail with "file name too long", a 500 (QA, 2026-12-12).
+MAX_JOB_ID = 64
+
+
+def plausible_job_id(job_id: object) -> bool:
+    text = str(job_id or "")
+    return (0 < len(text) <= MAX_JOB_ID and text not in {".", ".."}
+            and not any(ch in text for ch in "/\\\0"))
+
+
 def get_job(job_id: str) -> dict | None:
+    if not plausible_job_id(job_id):
+        return None
     with _job_lock(job_id):
         persisted = _read_session(job_id, recover_orphan=job_id not in _jobs)
         job = persisted or _jobs.get(job_id)

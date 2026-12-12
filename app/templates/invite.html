@@ -3,7 +3,9 @@
 {% block content %}
 <section class="auth-layout compact-auth invite-landing">
   <div class="auth-copy"><div class="eyebrow">Invite from a training partner</div>
-    <h1>{% if inviter_name %}{{ inviter_name }} invited you to WarriorIQ.{% else %}Your training partner invited you to WarriorIQ.{% endif %}</h1>
+    {% if invalid %}<h1>This invite link is not valid any more.</h1>
+    <p class="muted">It may have been copied only in part, or the account that sent it is closed. You can still join on your own.</p>
+    {% else %}<h1>{% if inviter_name %}{{ inviter_name }} invited you to WarriorIQ.{% else %}Your training partner invited you to WarriorIQ.{% endif %}</h1>{% endif %}
 </div>
   <section class="hero-card auth-card">
     <div class="eyebrow">Your first analysis is free</div><h2>Analyse one of your fights</h2>

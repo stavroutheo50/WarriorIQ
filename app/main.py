@@ -43,6 +43,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.base_client.errors import OAuthError
 
 from app.state import (
+    plausible_job_id,
     AnalysisRunLost, AnalysisStateNotPersisted, claim_next_job, create_job, delete_job,
     analysis_run_directory, completed_artifact_directory, persist_completed_job,
     finalize_job_from_worker, get_job, list_jobs, prepare_job_run, record_worker_heartbeat, requeue_failed_run,
@@ -72,7 +73,7 @@ from core.config import (
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
 from core.release_validation import assess_end_to_end_validation, end_to_end_metadata
-from core.db import (add_coach_drill, list_coach_drills, remove_coach_drill, set_pinned_fighter,
+from core.db import (add_coach_drill, archive_fighter, list_coach_drills, remove_coach_drill, set_pinned_fighter,
                      update_fighter_training)
 from core.db import (check_email_verification_code, code_attempts_left, new_account_ids_between,
                      unverified_account_ids_between, update_weekly_email, weekly_email_account_ids)
@@ -1833,6 +1834,8 @@ def _queue_transactional_notice(
 
 
 def _authorized_job(request: Request, job_id: str) -> dict | None:
+    if not plausible_job_id(job_id):
+        return None
     job = get_job(job_id)
     if job:
         return job if job.get("owner_key") == _owner_key(request) else None
@@ -4459,7 +4462,12 @@ def invite_page(request: Request, code: str):
     inviter_id = referrals.read_code(code, _session_secret())
     inviter = get_account(inviter_id) if inviter_id is not None else None
     if not inviter or inviter.get("account_status", "active") != "active":
-        return RedirectResponse("/", status_code=303)
+        # Say so rather than drop the person on the home page with no word
+        # (QA, 2026-12-12). No cookie: there is nobody to credit.
+        if _account(request):
+            return RedirectResponse("/camp", status_code=303)
+        return templates.TemplateResponse(request=request, name="invite.html", status_code=404, context={
+            "request": request, "inviter_name": None, "signed_in": False, "invalid": True})
     if _account(request):
         # Already has an account: an invite is for someone new.
         return RedirectResponse("/camp", status_code=303)
@@ -9660,6 +9668,24 @@ def pin_fighter(request: Request, fighter_id: int, next: str = Form("/camp")):
     return RedirectResponse(_safe_next(next or "/camp"), status_code=303)
 
 
+@app.post("/fighters/{fighter_id}/archive", dependencies=[Depends(require_csrf)])
+def archive_roster_fighter(request: Request, fighter_id: int):
+    """Take a fighter off the roster (QA, 2026-12-12: there was no way to).
+
+    Archived, not deleted (core.db.archive_fighter): their fights stay in the
+    library, and adding a fighter with the same name brings them back.
+    """
+    profile_id = _profile_id(request)
+    if profile_id is None:
+        return RedirectResponse("/login", status_code=303)
+    if fighter_id not in {int(f["id"]) for f in list_fighters(profile_id)}:
+        raise HTTPException(404)
+    archive_fighter(profile_id, fighter_id)
+    if int((get_profile(profile_id) or {}).get("pinned_fighter_id") or 0) == fighter_id:
+        set_pinned_fighter(profile_id, None)
+    return RedirectResponse("/camp#roster", status_code=303)
+
+
 @app.post("/fighters/{fighter_id}/training", dependencies=[Depends(require_csrf)])
 def save_fighter_training(request: Request, fighter_id: int, stance: str = Form(""),
                           experience: str = Form(""), trains_with: str = Form(""),
@@ -10702,7 +10728,23 @@ def save_cookie_preferences(
         max_age=60 * 60 * 24 * 365,
         httponly=True, samesite="lax", secure=_request_is_secure(request),
     )
+    if not analytics:
+        _clear_analytics_cookies(request, response)
     return response
+
+
+def _clear_analytics_cookies(request: Request, response: Response) -> None:
+    """Withdrawing consent also removes the Google Analytics cookies already set
+    (QA, 2026-12-12: _ga and _ga_<id> stayed after "off" was saved). gtag sets
+    them on the site's own domain (".warrioriq.eu"), so they are expired both
+    there and on the exact host."""
+    host = (request.url.hostname or "").lower()
+    site = host[4:] if host.startswith("www.") else host
+    for name in request.cookies:
+        if name in {"_ga", "_gid", "_gat"} or name.startswith(("_ga_", "_gat_")):
+            response.delete_cookie(name, path="/")
+            if site and "." in site:
+                response.delete_cookie(name, path="/", domain=f".{site}")
 
 
 @app.get("/policies", response_class=HTMLResponse)

@@ -59,7 +59,7 @@ def test_a_forged_link_or_a_signed_in_visitor_changes_nothing():
     inviter, client = _member()
     assert client.get(f"/invite/{_code(inviter)}", follow_redirects=False).headers["location"] == "/camp"
     page, joined = _join(f"{inviter['id']}-0000000000")
-    assert page.status_code == 303 and db.get_account(joined["id"])["referred_by"] is None
+    assert page.status_code == 404 and db.get_account(joined["id"])["referred_by"] is None   # says so (QA, 2026-12-12)
     # An account cannot be credited to itself, nor credited twice.
     assert db.set_referred_by(inviter["id"], inviter["id"]) is False
     other, _ = _member()

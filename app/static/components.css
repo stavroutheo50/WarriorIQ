@@ -41,6 +41,8 @@
 /* Adding a fighter without analysing a fight first. */
 .add-fighter { display: grid; gap: 6px; margin: 4px 0 10px; }
 .add-fighter-row { display: flex; gap: 9px; flex-wrap: wrap; }
+.roster-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--wiq-line); }
+.roster-list form { margin: 0; }
 .add-fighter-row input {
   flex: 1 1 220px;
   border-radius: 3px;
