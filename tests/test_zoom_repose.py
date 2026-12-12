@@ -48,3 +48,21 @@ def test_gate_holds_a_head_that_teleports_and_leaves_steady_frames_alone():
     assert gate(records) >= 1
     assert records[2]["fighter_A"]["observation"]["keypoints"][0] == [0.0, 0.0]
     assert records[1]["fighter_B"]["observation"]["keypoints"][5] == [80.0, 5.0]
+
+
+def test_frames_are_matched_by_time_on_a_drifting_variable_rate_file():
+    from tools.zoom_repose_marked_fight import TimeMatcher
+
+    # The file runs faster early on, so frame numbers and times drift apart.
+    frames = [n / 40 for n in range(60)] + [1.5 + n / 25 for n in range(1, 60)]
+    # The track keeps every other frame from 0.5 s, by time, plus one time the file has no frame for.
+    wanted = [frames[i] for i in range(20, 110, 2)] + [9.0]
+    matcher = TimeMatcher(list(reversed(wanted)), tolerance=0.5 / 40)
+    picked = {}
+    for index, seconds in enumerate(frames):
+        n = matcher.take(seconds)
+        if n is not None:
+            picked[n] = index
+    assert len(picked) == len(wanted) - 1
+    for n, index in picked.items():
+        assert frames[index] == list(reversed(wanted))[n]
