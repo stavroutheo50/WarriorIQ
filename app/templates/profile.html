@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block head %}<link rel="stylesheet" href="/static/components.css?v={{asset_version}}">{% endblock %}
-{% block title %}Profile · WarriorIQ{% endblock %}
+{% block title %}My account · WarriorIQ{% endblock %}
 {% block content %}
 {% if error %}<div class="notice bad-notice" role="alert">{{error}}</div>{% endif %}
 {% if not profile %}
@@ -32,12 +32,9 @@
     {% if profile.photo_path %}<img class="avatar" src="{{profile.photo_path|profile_media}}" alt="{{display_name or profile.display_name}} profile photo">{% else %}<div class="avatar empty-avatar athlete-avatar-large" role="img" aria-label="No profile photo">{{(display_name or profile.display_name)[:1]|upper}}</div>{% endif %}
     <div><h2 style="margin:0;font-size:21px;line-height:1.08;letter-spacing:-.03em">{{display_name or profile.display_name}}</h2><div class="muted">Saved WarriorIQ athlete profile</div></div>
   </div>
-  {% if profile.video_path %}<video controls src="{{profile.video_path|profile_media}}" style="width:100%;margin-top:18px;border-radius:14px"></video>{% endif %}
   <form action="/profile" method="post" enctype="multipart/form-data" style="margin-top:20px"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
     <div class="field"><label for="profileDisplayName">Display name</label><input id="profileDisplayName" name="display_name" value="{{display_name or profile.display_name}}" required></div>
     <div class="field"><label for="defaultFighter">Which fighter is you, by default</label><select id="defaultFighter" name="default_fighter"><option value="A" {% if profile.default_fighter == 'A' %}selected{% endif %}>Fighter A</option><option value="B" {% if profile.default_fighter == 'B' %}selected{% endif %}>Fighter B</option></select><div class="small muted">The progress dashboard follows this fighter across saved reports, and it is the starting choice when you pick who to analyse. You can change it on any individual fight — which corner you are in is not the same every time.</div></div>
-    <div class="field"><label>Profile photo</label><input class="file-native" id="profilePhoto" type="file" name="photo" accept="image/*"><label class="file-button" id="photoButton" for="profilePhoto"><span>＋</span><b id="photoText">Choose profile photo</b></label></div>
-    <div class="field"><label>Profile / highlight video</label><input class="file-native" id="profileVideo" type="file" name="profile_video" accept="video/*"><label class="file-button" id="profileVideoButton" for="profileVideo"><span>＋</span><b id="profileVideoText">Choose profile video</b></label></div>
     {# Athlete or coach decides two things: how many fighters the roster may
        hold, and which pricing ladder is shown. Changing it never touches the
        roster - a coach dropping to an athlete account keeps their fighters,
@@ -64,24 +61,7 @@
 </section>
 <section class="card"><div class="eyebrow">Fight library</div><h3>{{fights|length}} saved analyses</h3><ul class="list-clean">{% for f in fights[:8] %}<li><a href="/result/{{f.job_id}}"><strong>{{ f|fight_title }}{% if f.opponent_name %} · vs {{ f.opponent_name }}{% endif %}</strong></a><br><span class="small muted">{{f.ruleset|ruleset_label}} · <time datetime="{{f.created_at}}" data-local>{{f.created_at|fight_moment}}</time></span></li>{% else %}<li class="muted">No saved fights yet.</li>{% endfor %}</ul><p><a class="btn secondary" href="/history">Open full history</a></p></section>
 </div>
-<section class="card" id="public-profile"><div class="eyebrow">Public profile</div><h3>Your public page</h3>
-  {% if minor %}
-  <p class="muted">Accounts under {{ request.state.minimum_account_age|default(18, true) }} stay private: no one else can see them. You can still choose a username.</p>
-  {% else %}
-  <p class="muted">Private by default. A <strong>public</strong> page can be seen by anyone with the link; a <strong>private</strong> one only by you. Either way it shows your own Fight Camp level, streak and number of fights analysed &mdash; never your opponents and never a fight video.</p>
-  {% endif %}
-  <form action="/profile/public" method="post"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
-    <div class="field"><label for="profileHandle">Username</label><input id="profileHandle" name="handle" value="{{profile.handle or ''}}" minlength="3" maxlength="30" autocomplete="off" pattern="[A-Za-z0-9][A-Za-z0-9_.]{1,28}[A-Za-z0-9]" title="3-30 letters, numbers, dots or underscores, starting and ending with a letter or number" placeholder="e.g. alex.kicks" aria-describedby="profileHandleHint"><div class="small muted" id="profileHandleHint">3-30 letters, numbers, dots or underscores. Your page will be warrioriq.eu/athlete/&lt;username&gt;.</div></div>
-    {% if not minor %}
-    <div class="field"><label for="profileVisibility">Who can see your profile</label><select id="profileVisibility" name="visibility"><option value="private" {% if profile.visibility != 'public' %}selected{% endif %}>Private &mdash; only me</option><option value="public" {% if profile.visibility == 'public' %}selected{% endif %}>Public &mdash; anyone</option></select></div>
-    {% endif %}
-    <div class="field"><label for="profileGym">Gym or team</label><input id="profileGym" name="gym" value="{{profile.gym or ''}}" maxlength="80"></div>
-    <div class="field"><label for="profileBio">Bio</label><textarea id="profileBio" name="bio" rows="2" maxlength="280">{{profile.bio or ''}}</textarea></div>
-    {% if not minor %}<label class="check"><input type="checkbox" id="profileShowEmail" name="show_email" value="true"{% if profile.show_email %} checked{% endif %}><span>Show my email on my page. <span class="muted">Off: your email stays private and only your username is shown.</span></span></label>{% endif %}
-    <div class="form-actions"><button class="btn" type="submit">Save public profile</button>
-    {% if profile.handle %}<a class="btn secondary" href="/athlete/{{profile.handle}}">View my page</a>{% endif %}</div>
-  </form>
-</section>
+{#- The public profile (username, bio, gym, visibility) is off for now (owner, 2026-12-12). -#}
 
 {#- Downloading the data and deleting the account live in one place,
     Settings; a second copy here meant two forms for Chrome to fill a saved
@@ -89,4 +69,4 @@
 <section class="card" id="account-data"><div class="eyebrow">Account and data</div><h3>Download or delete your data</h3><p class="muted">Download a copy of your account, or permanently delete the account and every saved fight, from Settings.</p><p><a class="btn secondary" href="/settings/privacy#account-overview">Download my data</a> <a class="btn secondary" href="/settings/privacy#delete-account">Delete account</a></p></section>
 {% endif %}
 {% endblock %}
-{% block scripts %}{% if profile %}<script nonce="{{ request.state.csp_nonce }}">function themedUpload(inputId,buttonId,textId,done){const input=document.getElementById(inputId),button=document.getElementById(buttonId),text=document.getElementById(textId);input.addEventListener('change',()=>{if(input.files[0]){text.textContent=done;button.classList.add('uploaded')}else{button.classList.remove('uploaded')}})}themedUpload('profilePhoto','photoButton','photoText','Profile photo uploaded');themedUpload('profileVideo','profileVideoButton','profileVideoText','Profile video uploaded');(()=>{const handle=document.getElementById('profileHandle');if(!handle)return;/* The box holds the 30 characters a username may have; a pasted or typed @ is not part of it. */handle.addEventListener('paste',event=>{const text=(event.clipboardData||window.clipboardData).getData('text');if(!/^\s*@/.test(text))return;event.preventDefault();handle.setRangeText(text.trim().replace(/^@+/,'').slice(0,30-handle.value.length+(handle.selectionEnd-handle.selectionStart)),handle.selectionStart,handle.selectionEnd,'end')});handle.addEventListener('input',()=>{if(handle.value.startsWith('@'))handle.value=handle.value.replace(/^@+/,'')})})();</script>{% endif %}{% endblock %}
+{% block scripts %}{% endblock %}

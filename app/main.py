@@ -2603,7 +2603,7 @@ def _run_periodic_maintenance(now: float | None = None) -> None:
             _send_first_video_emails(datetime.now(timezone.utc))
         except Exception:                                               # noqa: BLE001
             LOGGER.exception("first_video_email_sweep_failed")
-        # Monday's weekly progress email (app/weekly_email.py), once per account per week.
+        # The weekly progress email (app/weekly_email.py), a week after each signup and weekly from there.
         try:
             _send_weekly_emails(datetime.now(timezone.utc))
         except Exception:                                               # noqa: BLE001
@@ -2749,22 +2749,33 @@ def _send_comeback_emails(now: datetime) -> int:
 
 
 def _send_weekly_emails(now: datetime) -> int:
-    """Send this week's progress email to everyone due one. Returns how many went."""
-    if not weekly_email.due(now):
-        return 0
-    week = weekly_email.week_key(now)
+    """Send the weekly progress email to everyone due one. Returns how many went.
+
+    Each person's week runs from their own signup time, so the sends spread
+    across the week instead of all landing on Monday morning.
+    """
     base = SETTINGS.public_base_url or "https://warrioriq.eu"
     sent = 0
     for account_id in weekly_email_account_ids():
-        marker = f"{account_id}:{week}"
+        if sent >= weekly_email.PER_SWEEP:
+            break
+        account = get_account(account_id) or {}
+        week = weekly_email.cycle(account.get("created_at"), now)
+        if not week:
+            continue
+        marker = f"{account_id}:c{week}"
         if has_security_event_for(weekly_email.EVENT, marker):
             continue
-        account = get_account(account_id) or {}
         if (not account.get("email") or _undeliverable(account)
                 or (SETTINGS.require_email_verification and not account.get("email_verified_at"))):
             continue
         profile_id = int(account.get("profile_id") or 0)
         if not profile_id:
+            continue
+        if weekly_email.recent(last_security_event_at(account_id, (weekly_email.EVENT,)), now):
+            # Had one under six days ago (the old Monday send): skip this week, not shift it.
+            record_security_event(weekly_email.EVENT, account_id=account_id, resource_type="account",
+                                  resource_id=marker, metadata={"email_delivery": "too_soon"})
             continue
         default_fighter = (get_profile(profile_id) or {}).get("default_fighter", "A")
         records = [{"job_id": r["job_id"], "created_at": r.get("created_at"), "report": r["report"],
@@ -2773,7 +2784,7 @@ def _send_weekly_emails(now: datetime) -> int:
         message = weekly_email.build(records, list_training_sessions(profile_id), now, base,
                                      invite_link=_invite_link(account))
         # Recorded either way, so an account with nothing to say is not
-        # re-read every hour of Monday.
+        # re-read every hour of its send day.
         delivered = bool(message) and send_transactional_email(account["email"], *message, optional=True)
         record_security_event(weekly_email.EVENT, account_id=account_id, resource_type="account", resource_id=marker,
                               metadata={"email_delivery": "sent" if delivered else ("nothing" if not message else "unavailable")})
@@ -9276,6 +9287,12 @@ def profile_page(request: Request, error: str = ""):
 # Public athlete profiles and follows. The rules live in core/social.py.
 # ---------------------------------------------------------------------------
 
+# Public athlete pages are off (owner, 2026-12-12: "remove public profiles for
+# now"). The stored usernames, bios and posts are kept, unused, so they can come
+# back without anyone losing anything.
+PUBLIC_PROFILES = False
+
+
 def _social_target(handle: str) -> tuple[dict, bool]:
     profile = get_profile_by_handle(handle.strip().lstrip("@").lower()) if handle else None
     if not profile:
@@ -9286,6 +9303,8 @@ def _social_target(handle: str) -> tuple[dict, bool]:
 @app.post("/profile/public", dependencies=[Depends(require_csrf)])
 def save_public_profile(request: Request, handle: str = Form(""), visibility: str = Form("private"),
                         bio: str = Form(""), gym: str = Form(""), show_email: bool = Form(False)):
+    if not PUBLIC_PROFILES:
+        raise HTTPException(404)
     profile_id = _profile_id(request)
     account = _account(request)
     if profile_id is None or not account:
@@ -9312,6 +9331,8 @@ def save_public_profile(request: Request, handle: str = Form(""), visibility: st
 
 @app.get("/athlete/{handle}", response_class=HTMLResponse)
 def athlete_page(request: Request, handle: str):
+    if not PUBLIC_PROFILES:
+        raise HTTPException(404)
     profile, minor = _social_target(handle)
     viewer = _profile_id(request)
     if not social.is_discoverable(viewer_profile_id=viewer, profile=profile, minor=minor):
@@ -9397,6 +9418,8 @@ def following_removed(request: Request):
 @app.post("/athlete/{handle}/report", dependencies=[Depends(require_csrf)])
 def report_athlete(request: Request, handle: str, reason: str = Form("")):
     """Anyone can report a profile; it lands in the admin moderation queue."""
+    if not PUBLIC_PROFILES:
+        raise HTTPException(404)
     _enforce_rate_limit(request, "profile-report", 10, 3600)
     profile, _ = _social_target(handle)
     account = _account(request)
@@ -11799,6 +11822,8 @@ def post_story_to_profile(request: Request, job_id: str, side: str = Form(...), 
     The page shows the same card as the link itself, to whoever may see the
     profile (core/social.py): private profiles to approved followers only.
     """
+    if not PUBLIC_PROFILES:
+        raise HTTPException(404)
     _enforce_rate_limit(request, "story-link", 20, 3600)
     profile_id = _profile_id(request)
     fight = get_fight(job_id)

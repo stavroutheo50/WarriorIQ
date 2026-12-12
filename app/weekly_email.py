@@ -5,8 +5,10 @@ train. This one carries only the person's own training record - fights
 analysed and training sessions counted this week, the drill from their latest
 fight (core.report.fix_first, core/drills.py) and the faults that keep coming
 back (core.camp.recurring_faults). No promotion, no plans or prices, nothing
-that is not already on their Fight Camp page. Sent once per ISO week, on
-Monday, to active accounts with a confirmed address that have analysed at
+that is not already on their Fight Camp page. Sent once a week, on the
+weekday and at the hour the person signed up (owner, 2026-12-12: sending
+everyone at once on Monday was more than the mail provider takes), to active
+accounts with a confirmed address that have analysed at
 least one fight and have not turned it off in Settings (accounts.weekly_email).
 """
 
@@ -18,18 +20,28 @@ from core import referrals
 from core.camp import recurring_faults
 from core.report import fix_first
 
-SEND_WEEKDAY = 0        # Monday
-SEND_FROM_HOUR_UTC = 7
 EVENT = "weekly_email_sent"
+CYCLE = timedelta(days=7)
+# Never two weekly emails closer than this (the switch from Monday sends).
+MIN_GAP = timedelta(days=6)
+# At most this many per hourly sweep; the rest go next hour.
+PER_SWEEP = 15
 
 
-def week_key(now: datetime) -> str:
-    year, week, _day = now.isocalendar()
-    return f"{year}-W{week:02d}"
+def cycle(signed_up: object, now: datetime) -> int:
+    """Whole weeks since signup: 1 a week after, 2 two weeks after... 0 before, or when unknown."""
+    try:
+        start = datetime.fromisoformat(str(signed_up))
+    except ValueError:
+        return 0
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    return max(0, (now - start) // CYCLE)
 
 
-def due(now: datetime) -> bool:
-    return now.weekday() == SEND_WEEKDAY and now.hour >= SEND_FROM_HOUR_UTC
+def recent(last_sent: object, now: datetime) -> bool:
+    """Whether the last weekly email went less than MIN_GAP ago."""
+    return _after(last_sent, now - MIN_GAP)
 
 
 def _plural(count: int, word: str) -> str:
