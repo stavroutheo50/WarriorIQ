@@ -75,3 +75,10 @@ def test_a_roster_fighter_can_be_taken_off_and_brought_back():
     assert client.post(f"/fighters/{theirs['id']}/archive", data={"csrf_token": token},
                        follow_redirects=False).status_code == 404
     assert int(theirs["id"]) in {int(f["id"]) for f in db.list_fighters(int(theirs["profile_id"]))}
+
+
+def test_the_upload_page_warns_about_a_small_video_before_it_is_sent():
+    """Owner, 2026-12-12: a 220-pixel-tall fight was only flagged after the upload."""
+    page = BrowserClient(web.app).get("/analyze/kickboxing").text
+    assert f"const LOW_RES_EDGE={int(web.SETTINGS.low_resolution_edge)};" in page
+    assert "upload the original file from the phone that filmed it" in page

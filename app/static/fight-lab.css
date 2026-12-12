@@ -1,0 +1,143 @@
+/* ============================================================================
+   The fight lab (owner, 2026-12-12, from the approved mock-up): the report's
+   measurements as one screen of graphs. app/templates/_fight_lab.html.
+   Presentation only. Corner colours are the face-off's: blue var(--wiq-a),
+   red var(--wiq-b), so "you" is drawn in your own corner's colour.
+   ========================================================================= */
+
+.fight-lab { --lab-blue: var(--wiq-a); --lab-red: var(--wiq-b); display: flex; flex-direction: column; gap: 14px; margin: 18px 0 8px; }
+.fight-lab.lab-mine-blue { --mine: var(--lab-blue); } .fight-lab.lab-mine-red { --mine: var(--lab-red); }
+.fight-lab.lab-theirs-blue { --theirs: var(--lab-blue); } .fight-lab.lab-theirs-red { --theirs: var(--lab-red); }
+.lab-c-mine { color: var(--mine); } .lab-c-theirs { color: var(--theirs); }
+
+/* Fight card: you, the headline, the opponent. */
+.lab-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 20px;
+  border: 1px solid var(--wiq-line-soft); border-radius: 20px; background: var(--wiq-canvas-raised); }
+.lab-side { flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lab-side strong { font-family: var(--wiq-display); font-size: clamp(24px, 3vw, 34px); line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.lab-side small { font-size: 12px; color: var(--glass-text-soft); }
+.lab-role { font-size: 13px; font-weight: 700; }
+.lab-mine { border-left: 5px solid var(--mine); padding-left: 14px; } .lab-mine .lab-role { color: var(--mine); }
+.lab-theirs { border-right: 5px solid var(--theirs); padding-right: 14px; align-items: flex-end; text-align: right; } .lab-theirs .lab-role { color: var(--theirs); }
+.lab-headline { flex: 0 1 280px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.lab-headline strong { font-size: 19px; line-height: 1.25; }
+.lab-headline small { font-size: 12px; color: var(--glass-text-soft); }
+
+/* Tabs: shown by the script; without it every panel shows. */
+.lab-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.lab-tabs[hidden] { display: none; }
+.lab-tabs button { min-height: 44px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--wiq-line-soft); background: var(--wiq-canvas-raised);
+  color: var(--wiq-text); font: inherit; font-weight: 700; cursor: pointer; text-transform: none; }
+.lab-tabs button[aria-selected="true"] { border-color: var(--mine); background: var(--wiq-panel-strong); }
+.lab-tabs button:focus-visible { outline: 2px solid var(--mine); outline-offset: 2px; }
+.lab-panel[hidden] { display: none; }
+.fight-lab:not(.lab-tabbed) .lab-panel + .lab-panel { margin-top: 14px; }
+.lab-panel-title { margin: 0 0 6px; font-size: 20px; }
+
+/* The overview: tiles fill the width, and stack on a phone. */
+.lab-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; align-items: stretch; }
+.lab-tile { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
+  border: 1px solid var(--wiq-line-soft); border-radius: 18px; background: var(--wiq-canvas-raised); }
+@media (min-width: 1040px) { .lab-wide { grid-column: span 2; } }
+.lab-full { grid-column: 1 / -1; }
+.lab-tile figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.lab-tile figcaption strong, .lab-title { margin: 0; font-size: 15px; font-weight: 750; }
+.lab-tile figcaption small { font-size: 12px; color: var(--glass-text-faint); font-variant-numeric: tabular-nums; }
+.lab-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--glass-text-soft); }
+
+/* Profile shape. */
+.lab-radar { width: 100%; max-height: 240px; }
+.lab-radar .lab-ring { fill: none; stroke: var(--wiq-line); stroke-width: 1; }
+.lab-radar text { fill: var(--glass-text-soft); font-size: 12px; font-weight: 600; }
+.lab-shape-mine { fill: color-mix(in srgb, var(--mine) 30%, transparent); stroke: var(--mine); stroke-width: 2.5; }
+.lab-shape-theirs { fill: color-mix(in srgb, var(--theirs) 22%, transparent); stroke: var(--theirs); stroke-width: 2; }
+.lab-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 4px 10px; font-size: 12px; }
+.lab-legend li { display: flex; align-items: baseline; gap: 6px; }
+.lab-legend span { flex: 1; color: var(--glass-text-soft); }
+.lab-legend i { font-style: normal; font-size: 12px; color: var(--glass-text-faint); }
+.lab-legend b { font-size: 13px; }
+
+/* Momentum. */
+.lab-momentum { width: 100%; height: 170px; }
+.lab-mid { stroke: var(--wiq-line); stroke-dasharray: 4 4; }
+.lab-grid-line { stroke: var(--wiq-line-soft); }
+.lab-area-mine { fill: color-mix(in srgb, var(--mine) 38%, transparent); }
+.lab-area-theirs { fill: color-mix(in srgb, var(--theirs) 38%, transparent); }
+.lab-line { fill: none; stroke: var(--wiq-text); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.lab-axis { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--glass-text-faint); }
+.lab-axis span { font-weight: 700; }
+.lab-ticks { position: relative; height: 16px; font-size: 12px; color: var(--glass-text-faint); }
+.lab-ticks span { position: absolute; left: var(--x); transform: translateX(-50%); }
+.lab-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center; }
+.lab-stats div { display: flex; flex-direction: column; padding: 8px 4px; border-radius: 10px; background: var(--wiq-panel); }
+.lab-stats b { font-size: 20px; } .lab-stats span { font-size: 12px; color: var(--glass-text-soft); }
+.lab-stats .lab-stat-mine b { color: var(--mine); } .lab-stats .lab-stat-theirs b { color: var(--theirs); }
+
+/* Head to head. */
+.lab-duels { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.lab-duels div { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; gap: 4px 10px; }
+.lab-duels dt { grid-column: 2; grid-row: 1; text-align: center; font-size: 13px; font-weight: 600; }
+.lab-duels dt small, .lab-duels dt i { font-size: 12px; font-weight: 500; font-style: normal; color: var(--glass-text-faint); }
+.lab-duels dd { margin: 0; font-size: 15px; font-weight: 750; }
+.lab-duels dd.lab-c-mine { grid-column: 1; grid-row: 1; } .lab-duels dd.lab-c-theirs { grid-column: 3; grid-row: 1; text-align: right; }
+.lab-bar { grid-column: 1 / -1; display: flex; gap: 2px; height: 7px; border-radius: 99px; overflow: hidden; }
+.lab-bar i { display: block; width: var(--share); }
+.lab-bar-mine { background: var(--mine); } .lab-bar-theirs { background: var(--theirs); }
+
+/* How you moved, and range. */
+.lab-split-who { margin: 2px 0 0; font-size: 12px; font-weight: 700; color: var(--glass-text-soft); }
+.lab-split { display: flex; gap: 2px; height: 26px; border-radius: 8px; overflow: hidden; }
+.lab-split i { display: flex; align-items: center; justify-content: center; width: var(--w); font-style: normal; font-size: 12px; font-weight: 700;
+  color: var(--wiq-text); white-space: nowrap; overflow: hidden; }
+.lab-split-mine .lab-part-1 { background: var(--mine); }
+.lab-split-mine .lab-part-2 { background: color-mix(in srgb, var(--mine) 65%, transparent); }
+.lab-split-mine .lab-part-3 { background: color-mix(in srgb, var(--mine) 40%, transparent); }
+.lab-split-mine .lab-part-4 { background: color-mix(in srgb, var(--mine) 18%, transparent); }
+.lab-split-theirs .lab-part-1 { background: var(--theirs); }
+.lab-split-theirs .lab-part-2 { background: color-mix(in srgb, var(--theirs) 65%, transparent); }
+.lab-split-theirs .lab-part-3 { background: color-mix(in srgb, var(--theirs) 40%, transparent); }
+.lab-split-theirs .lab-part-4 { background: color-mix(in srgb, var(--theirs) 18%, transparent); }
+.lab-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--glass-text-soft); }
+.lab-keys li { display: flex; align-items: center; gap: 5px; }
+.lab-keys i { width: 10px; height: 10px; border-radius: 3px; }
+.lab-keys .lab-part-1 { background: var(--wiq-text); } .lab-keys .lab-part-2 { background: color-mix(in srgb, var(--wiq-text) 65%, transparent); }
+.lab-keys .lab-part-3 { background: color-mix(in srgb, var(--wiq-text) 40%, transparent); } .lab-keys .lab-part-4 { background: color-mix(in srgb, var(--wiq-text) 18%, transparent); }
+.lab-split-range .lab-range-1 { background: color-mix(in srgb, var(--wiq-text) 55%, transparent); color: var(--wiq-canvas); }
+.lab-split-range .lab-range-2 { background: color-mix(in srgb, var(--wiq-text) 32%, transparent); }
+.lab-split-range .lab-range-3 { background: color-mix(in srgb, var(--wiq-text) 14%, transparent); }
+
+/* Output. */
+.lab-steps { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding-bottom: 16px; border-bottom: 1px solid var(--wiq-line); }
+.lab-steps div { position: relative; flex: 1; height: 100%; display: flex; align-items: flex-end; gap: 1px; }
+.lab-steps i { flex: 1; height: var(--h); min-height: 1px; border-radius: 3px 3px 0 0; }
+.lab-step-mine { background: var(--mine); } .lab-step-theirs { background: var(--theirs); }
+.lab-steps span { position: absolute; left: 0; bottom: -17px; font-size: 12px; color: var(--glass-text-faint); white-space: nowrap; }
+
+/* What stood out. */
+.lab-keys-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.lab-keys-list li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--wiq-line-soft); font-size: 14px; line-height: 1.4; }
+.lab-keys-list li:first-child { border-top: 0; padding-top: 2px; }
+.lab-keys-list span { flex: 1; }
+.lab-time { flex: none; display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border: 1px solid var(--wiq-line); border-radius: 8px;
+  font-size: 12px; text-decoration: none; color: var(--wiq-text); }
+.lab-time:hover { border-color: var(--mine); }
+
+/* "Every number" is the stat sheet, which draws fighter A blue. When A fought
+   from the red corner it is turned round here, so the tab agrees with the
+   face-off and the overview. */
+.fight-lab.lab-a-red #labNumbers .stat-a, .fight-lab.lab-a-red #labNumbers .stat-row dd.stat-a { color: var(--lab-red); }
+.fight-lab.lab-a-red #labNumbers .stat-b, .fight-lab.lab-a-red #labNumbers .stat-row dd.stat-b { color: var(--lab-blue); }
+.fight-lab.lab-a-red #labNumbers .stat-line-a { stroke: var(--lab-red); } .fight-lab.lab-a-red #labNumbers .stat-line-b { stroke: var(--lab-blue); }
+.fight-lab.lab-a-red #labNumbers .stat-step-a { background: var(--lab-red); } .fight-lab.lab-a-red #labNumbers .stat-step-b { background: var(--lab-blue); }
+.fight-lab.lab-a-red #labNumbers .stat-bar-a::after { background: var(--lab-red); } .fight-lab.lab-a-red #labNumbers .stat-bar-b::after { background: var(--lab-blue); }
+
+.lab-method { margin: 0; font-size: 12px; color: var(--glass-text-faint); }
+.fight-lab .stat-sheet { margin: 0; }
+
+@media (max-width: 560px) {
+  .lab-card { padding: 14px; }
+  .lab-headline { order: -1; flex-basis: 100%; }
+  .lab-side { flex-basis: 40%; }
+  .lab-tabs button { flex: 1 1 auto; padding: 0 12px; }
+  .lab-momentum { height: 140px; }
+}
