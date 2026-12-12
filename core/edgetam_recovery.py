@@ -55,7 +55,7 @@ import torch
 
 from core.config import SETTINGS
 from core.sam_recovery import sam_sampling_stride
-from core.video import open_capture
+from core.video import FrameReader, open_capture, sampled_frames
 
 LOGGER = logging.getLogger("warrioriq.edgetam")
 
@@ -136,29 +136,23 @@ class EdgeTamRecovery:
         capture = open_capture(video_path)
         if not capture.isOpened():
             return tracks
-        capture.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+        reader = FrameReader(capture, source_fps)
 
         frames: list[np.ndarray] = []
         source_frames: list[int] = []
-        index = start_frame
         budget = max(1, int(SETTINGS.sam_continuous_max_frames))
-        while index < end_frame and len(frames) < budget:
-            # grab() decodes; retrieve() converts YUV to BGR into a fresh
-            # buffer. At stride 16 this loop walks fifteen frames for every one
-            # it keeps, and calling read() on all of them pays the conversion
-            # fifteen times over for a buffer that is dropped on the next line.
-            # core/analyzer.py's own decode loop makes this split and measured
-            # it at -61% on 1080p; the same argument applies here and the sweep
-            # samples far more sparsely than the pose pass does.
-            if not capture.grab():
+        # grab() decodes; retrieve() converts YUV to BGR into a fresh buffer,
+        # so only the kept frames are converted (measured -61% on 1080p in
+        # core/analyzer.py's own loop). Numbered by timestamp, like the frame
+        # pass (core/video.py FrameReader).
+        for index in sampled_frames(reader, start_frame, end_frame, stride):
+            ok, frame = reader.retrieve()
+            if not ok or frame is None:
                 break
-            if (index - start_frame) % max(1, stride) == 0:
-                ok, frame = capture.retrieve()
-                if not ok or frame is None:
-                    break
-                frames.append(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-                source_frames.append(index)
-            index += 1
+            frames.append(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            source_frames.append(index)
+            if len(frames) >= budget:
+                break
         capture.release()
         if len(frames) < 2:
             return tracks

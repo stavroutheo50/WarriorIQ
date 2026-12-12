@@ -32,7 +32,7 @@ from core.config import OUTPUTS
 from core.identity import appearance_similarity, box_iou
 from core.metrics import MetricsAccumulator
 from core.types import AnalysisProgress, AnalysisRequest, PersonObservation
-from core.video import open_capture
+from core.video import FrameReader, open_capture, sampled_frames
 
 LOGGER = logging.getLogger("warrioriq.solo")
 
@@ -107,17 +107,12 @@ def follow(samples: list[tuple[int, float, list[PersonObservation]]], seed_index
 
 def _sample_frames(cap, start_frame: int, end_frame: int, stride: int, seed_frame: int):
     """Decode once, forward, yielding every stride-th frame and the seed frame."""
-    cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
-    index = start_frame
-    while index < end_frame:
-        if not cap.grab():
+    reader = cap if isinstance(cap, FrameReader) else FrameReader(cap, cap.get(cv2.CAP_PROP_FPS))
+    for index in sampled_frames(reader, start_frame, end_frame, stride, also=(seed_frame,)):
+        ok, frame = reader.retrieve()
+        if not ok or frame is None:
             break
-        if (index - start_frame) % stride == 0 or index == seed_frame:
-            ok, frame = cap.retrieve()
-            if not ok or frame is None:
-                break
-            yield index, frame
-        index += 1
+        yield index, frame
 
 
 def _observation_record(seconds: float, obs: PersonObservation | None) -> dict:

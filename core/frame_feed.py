@@ -64,8 +64,11 @@ class FrameFeed:
         """Grab the next frame and convert it if anything will look at it."""
         if not self._cap.grab():
             return None
-        index = self._next_frame
-        self._next_frame += 1
+        # A FrameReader (core/video.py) numbers frames by their timestamp;
+        # anything else is counted, as it always was.
+        number = getattr(self._cap, "number", None)
+        index = number if isinstance(number, int) else self._next_frame
+        self._next_frame = index + 1
         pts_ms = float(self._cap.get(cv2.CAP_PROP_POS_MSEC))
         wanted = self._retrieve_all or index >= self._gate
         if self._history_step and index >= self._next_history:
