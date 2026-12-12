@@ -70,7 +70,7 @@ def save_quick_check_training(request: Request, enabled: bool = Form(False)):
 
 @app.post("/settings/weekly-email", dependencies=[Depends(m.require_csrf)])
 def save_weekly_email(request: Request, enabled: bool = Form(False)):
-    """The Monday progress email on or off (app/weekly_email.py, 2026-11-26)."""
+    """The weekly progress email on or off (app/weekly_email.py, 2026-11-26)."""
     account = m._account(request)
     if not account:
         raise HTTPException(403)

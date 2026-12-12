@@ -1,4 +1,4 @@
-"""The Monday progress email (2026-11-26)."""
+"""The weekly progress email (2026-11-26; per-signup timing 2026-12-12)."""
 
 from __future__ import annotations
 
@@ -22,11 +22,15 @@ def _fight(job, created, fault=True):
             "report": {"coaching": {"A": {"improvements": improvements, "drills": drills}}}}
 
 
-def test_only_on_monday_morning_and_once_a_week_key():
-    assert weekly_email.due(MONDAY)
-    assert not weekly_email.due(datetime(2026, 11, 30, 6, 59, tzinfo=timezone.utc))
-    assert not weekly_email.due(datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc))
-    assert weekly_email.week_key(MONDAY) == "2026-W49"
+def test_each_persons_week_runs_from_their_own_signup():
+    signed_up = "2026-11-23T09:00:00+00:00"
+    assert weekly_email.cycle(signed_up, datetime(2026, 11, 30, 8, 59, tzinfo=timezone.utc)) == 0
+    assert weekly_email.cycle(signed_up, MONDAY) == 1
+    assert weekly_email.cycle(signed_up, datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)) == 2
+    assert weekly_email.cycle("", MONDAY) == 0 and weekly_email.cycle(None, MONDAY) == 0
+    assert weekly_email.recent("2026-11-25T09:00:00+00:00", MONDAY)
+    assert not weekly_email.recent("2026-11-24T08:00:00+00:00", MONDAY)
+    assert not weekly_email.recent(None, MONDAY)
 
 
 def test_the_body_is_the_persons_own_week_and_nothing_else():
@@ -57,7 +61,7 @@ def test_settings_switch_and_the_sender_respects_it(monkeypatch):
     account = db.create_account(f"week-{uuid.uuid4().hex[:10]}@example.test", "x")
     client = BrowserClient(web.app)
     client.cookies.set(web.SESSION_COOKIE, issue_session(account["id"]))
-    assert "Send me my week every Monday" in client.get("/settings/privacy").text  # under "Training emails"
+    assert "Send me my week once a week" in client.get("/settings/privacy").text  # under "Training emails"
     assert int(account["id"]) in db.weekly_email_account_ids()             # on by default
     client.post("/settings/weekly-email", data={}, follow_redirects=False)
     assert int(account["id"]) not in db.weekly_email_account_ids()
@@ -65,16 +69,52 @@ def test_settings_switch_and_the_sender_respects_it(monkeypatch):
     assert int(account["id"]) in db.weekly_email_account_ids()
 
 
-def test_the_sender_sends_once_per_week(monkeypatch):
+def _weekly_account(monkeypatch, signed_up):
     account = db.create_account(f"week-{uuid.uuid4().hex[:10]}@example.test", "x")
     with db.connection() as con:
-        con.execute("UPDATE accounts SET email_verified_at=? WHERE id=?", ("2026-11-01T00:00:00+00:00", account["id"]))
+        con.execute("UPDATE accounts SET email_verified_at=?, created_at=? WHERE id=?",
+                    ("2026-11-01T00:00:00+00:00", signed_up, account["id"]))
     monkeypatch.setattr(web, "weekly_email_account_ids", lambda: [int(account["id"])])
     monkeypatch.setattr(web, "_reports_for_profile", lambda profile_id: [
         {"job_id": "j1", "created_at": "2026-11-28T10:00:00+00:00", "report": _fight("j1", "")["report"]}])
     sent = []
     monkeypatch.setattr(web, "send_transactional_email", lambda to, subject, body, **kw: sent.append(to) or True)
-    assert web._send_weekly_emails(MONDAY) == 1
-    assert web._send_weekly_emails(MONDAY) == 0                                # already sent this week
-    assert web._send_weekly_emails(datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)) == 0   # not Monday
+    return account, sent
+
+
+def test_the_sender_sends_once_a_week_from_signup(monkeypatch):
+    account, sent = _weekly_account(monkeypatch, "2026-11-24T15:30:00+00:00")   # a Tuesday afternoon
+    monkeypatch.setattr(web, "last_security_event_at", lambda account_id, events: None)
+    assert web._send_weekly_emails(MONDAY) == 0                                # not a week yet
+    tuesday = datetime(2026, 12, 1, 15, 30, tzinfo=timezone.utc)
+    assert web._send_weekly_emails(tuesday) == 1
+    assert web._send_weekly_emails(tuesday) == 0                               # already sent this week
+    assert web._send_weekly_emails(datetime(2026, 12, 8, 15, 29, tzinfo=timezone.utc)) == 0
     assert sent == [account["email"]]
+
+
+def test_a_week_with_a_recent_monday_email_is_skipped_not_shifted(monkeypatch):
+    account, sent = _weekly_account(monkeypatch, "2026-11-24T15:30:00+00:00")
+    tuesday = datetime(2026, 12, 1, 15, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr(web, "last_security_event_at", lambda account_id, events: "2026-11-30T07:00:00+00:00")
+    assert web._send_weekly_emails(tuesday) == 0
+    assert web._send_weekly_emails(tuesday) == 0                               # recorded, not retried hourly
+    monkeypatch.setattr(web, "last_security_event_at", lambda account_id, events: "2026-12-01T15:30:00+00:00")
+    assert web._send_weekly_emails(datetime(2026, 12, 8, 15, 30, tzinfo=timezone.utc)) == 1
+    assert sent == [account["email"]]
+
+
+def test_one_sweep_sends_at_most_a_handful(monkeypatch):
+    ids = [int(db.create_account(f"week-{uuid.uuid4().hex[:10]}@example.test", "x")["id"])
+           for _ in range(weekly_email.PER_SWEEP + 3)]
+    with db.connection() as con:
+        for account_id in ids:
+            con.execute("UPDATE accounts SET email_verified_at=?, created_at=? WHERE id=?",
+                        ("2026-11-01T00:00:00+00:00", "2026-11-20T10:00:00+00:00", account_id))
+    monkeypatch.setattr(web, "weekly_email_account_ids", lambda: ids)
+    monkeypatch.setattr(web, "last_security_event_at", lambda account_id, events: None)
+    monkeypatch.setattr(web, "_reports_for_profile", lambda profile_id: [
+        {"job_id": "j1", "created_at": "2026-11-28T10:00:00+00:00", "report": _fight("j1", "")["report"]}])
+    monkeypatch.setattr(web, "send_transactional_email", lambda to, subject, body, **kw: True)
+    assert web._send_weekly_emails(MONDAY) == weekly_email.PER_SWEEP
+    assert web._send_weekly_emails(MONDAY) == 3                                # the rest, next hour

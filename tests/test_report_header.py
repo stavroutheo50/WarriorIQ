@@ -18,6 +18,18 @@ def test_the_jump_bar_drops_links_to_parts_the_report_does_not_have():
     assert "if (!document.getElementById(link.getAttribute(\"href\").slice(1))) link.remove();" in TEMPLATE
 
 
+def test_the_jump_bar_follows_the_page_order():
+    """Owner, 2026-12-12: the buttons jumped down, up, down, up."""
+    bar = TEMPLATE[TEMPLATE.index("data-report-jump>"):TEMPLATE.index("</nav>", TEMPLATE.index("data-report-jump>"))]
+    order = [bar.index(f'href="#{part}"') for part in
+             ("fightSummary", "statSheet", "fix-first", "did-well", "quickCheck", "scout", "reportAll")]
+    assert order == sorted(order)
+    # And on the page: the stat sheet, then "Fix this first", then quick check, then scout.
+    assert (TEMPLATE.index('{% include "_stat_sheet.html" %}') < TEMPLATE.rindex("{{ fix_html }}")
+            < TEMPLATE.index('id="quickCheck"') < TEMPLATE.index('id="scout"') < TEMPLATE.index('id="reportAll"'))
+    assert "compareDocumentPosition" in TEMPLATE
+
+
 def test_fight_camp_is_two_tabs_with_the_numbers_on_top():
     """Owner, 2026-11-30: "to see my stats I need to scroll way down", and the
     Coach tab was pointless - one person owns the workspace. The numbers sit

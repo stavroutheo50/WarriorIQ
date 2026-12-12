@@ -28,7 +28,7 @@
 {#- Jump bar (2026-11-29): straight to each part of a long report. Links to
     parts this report does not have are taken out by the script below. -#}
 <nav class="page-jump report-jump" aria-label="Jump to a part of the report" data-report-jump>
-  <a href="#fightSummary">Summary</a><a href="#fix-first">Fix this first</a><a href="#did-well">Did well</a><a href="#statSheet">Fight stats</a><a href="#scout">Scout</a><a href="#quickCheck">Quick check</a><a href="#reportAll">All the details</a>{% if not identity_failed %}<a href="/replay/{{job_id}}">Replay</a>{% endif %}
+  <a href="#fightSummary">Summary</a><a href="#statSheet">Fight stats</a><a href="#fix-first">Fix this first</a><a href="#did-well">Did well</a><a href="#quickCheck">Quick check</a><a href="#scout">Scout</a><a href="#reportAll">All the details</a>{% if not identity_failed %}<a href="/replay/{{job_id}}">Replay</a>{% endif %}
 </nav>
 <script nonce="{{ request.state.csp_nonce }}">
 document.addEventListener("DOMContentLoaded", function () {
@@ -37,6 +37,19 @@ document.addEventListener("DOMContentLoaded", function () {
   bar.querySelectorAll('a[href^="#"]').forEach(function (link) {
     if (!document.getElementById(link.getAttribute("href").slice(1))) link.remove();
   });
+  // In the page's own order (owner, 2026-12-12): the bar listed "Fix this
+  // first" before "Fight stats" and "Scout" before "Quick check", while the
+  // page has them the other way round, so the buttons sent the reader down,
+  // up, down, up. Where "Fix this first" sits depends on the report, so the
+  // links are sorted by where their parts really are; other links stay last.
+  var inPage = Array.prototype.slice.call(bar.querySelectorAll('a[href^="#"]'));
+  inPage.sort(function (a, b) {
+    var first = document.getElementById(a.getAttribute("href").slice(1));
+    var second = document.getElementById(b.getAttribute("href").slice(1));
+    return first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+  });
+  var rest = bar.querySelector('a:not([href^="#"])');
+  inPage.forEach(function (link) { bar.insertBefore(link, rest); });
   var all = document.getElementById("reportAll");
   bar.addEventListener("click", function (event) {
     var link = event.target.closest('a[href^="#"]');
@@ -1174,11 +1187,7 @@ document.addEventListener("DOMContentLoaded", function () {
         <button class="btn secondary" type="button" data-story-share hidden>Share link</button>
         <button class="btn secondary" type="button" data-story-revoke hidden>Turn off link</button>
       </div>
-      {#- The same card on the athlete's WarriorIQ page (/athlete/<handle>), for
-          whoever may see that profile. -#}
-      <div class="share-link-row">
-        <button class="btn secondary" type="button" data-story-profile>Post to my profile</button>
-      </div>
+      {#- "Post to my profile" is off while public profiles are (owner, 2026-12-12). -#}
     </div>
     <script type="application/json" id="storyLinks">{{ story_links|tojson }}</script>
   </dialog>

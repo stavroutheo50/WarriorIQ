@@ -32,15 +32,16 @@ def test_the_bar_never_shows_the_email_and_asks_for_a_username():
     client, email = _signed_in()
     page = client.get("/camp").text
     assert email not in _bar(page)
-    assert "Choose a username" in _bar(page)
+    assert "My account" in _bar(page)          # public usernames are off for now (2026-12-12)
     profile_id = int(database.get_account_by_email(email)["profile_id"])
     database.set_public_profile(profile_id, f"user{uuid.uuid4().hex[:6]}", "private", "", "")
     handle = database.get_profile(profile_id)["handle"]
     bar = _bar(client.get("/camp").text)
-    assert f"@{handle}" in bar and email not in bar and "Choose a username" not in bar
+    assert f"@{handle}" in bar and email not in bar
 
 
-def test_the_email_is_on_the_public_page_only_when_ticked():
+def test_the_email_is_on_the_public_page_only_when_ticked(monkeypatch):
+    monkeypatch.setattr(web, "PUBLIC_PROFILES", True)        # off for now (2026-12-12); the rule still holds
     client, email = _signed_in()
     handle = f"pub{uuid.uuid4().hex[:6]}"
     form = {"handle": handle, "visibility": "public", "bio": "", "gym": ""}

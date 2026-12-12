@@ -21,6 +21,9 @@ def _no_rate_limit(monkeypatch):
     # Many sign-ins from one test address would trip the login limit, as the
     # other account tests also find (tests/test_product.py patches it the same way).
     monkeypatch.setattr(main, "_enforce_rate_limit", lambda *args, **kwargs: None)
+    # Public profiles are off for now (owner, 2026-12-12); these keep the code
+    # behind the switch working for when they come back.
+    monkeypatch.setattr(main, "PUBLIC_PROFILES", True)
 
 
 # --- the rules -----------------------------------------------------------------
@@ -204,3 +207,25 @@ def test_the_feed_and_following_are_removed():
         assert next(r for r in main.app.routes if getattr(r, "path", "") == path).endpoint.__name__ == "following_removed"
     base = (Path(__file__).resolve().parents[1] / "app" / "templates" / "base.html").read_text(encoding="utf-8")
     assert 'href="/feed"' not in base
+
+
+def test_public_profiles_are_off_for_now(monkeypatch):
+    """Owner, 2026-12-12: public pages removed for now. Nothing is deleted."""
+    monkeypatch.setattr(main, "PUBLIC_PROFILES", False)
+    client = BrowserClient(main.app)
+    email = f"off-{uuid.uuid4().hex[:8]}@example.com"
+    register(email, PASSWORD)
+    client.post("/login", data={"email": email, "password": PASSWORD, "accept_policies": "true"})
+    profile_id = int(db.get_account_by_email(email)["profile_id"])
+    handle = f"off{uuid.uuid4().hex[:6]}"
+    db.set_public_profile(profile_id, handle, "public", "", "")
+    assert BrowserClient(main.app).get(f"/athlete/{handle}").status_code == 404
+    assert client.get(f"/athlete/{handle}").status_code == 404
+    assert client.post("/profile/public", data={"handle": "newname", "visibility": "public"},
+                       follow_redirects=False).status_code == 404
+    assert client.post(f"/athlete/{handle}/report", data={"reason": "x"}).status_code == 404
+    page = client.get("/profile").text
+    assert 'id="public-profile"' not in page and 'name="handle"' not in page
+    assert 'name="photo"' not in page and 'name="profile_video"' not in page
+    assert 'name="allow_model_training"' in page and 'name="account_type"' in page   # kept
+    assert db.get_profile(profile_id)["handle"] == handle                              # kept, unused

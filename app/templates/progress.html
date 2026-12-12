@@ -47,6 +47,26 @@
         <div class="fighter-overlay fighter-b" id="fighterBOverlay" hidden><b>B</b><span>{{ (fighter_names|default({}, true)).get('B', 'Fighter B') }}</span></div>
         <div class="event-flash" id="eventFlash" hidden></div>
       </div>
+      {#- Tap your fighter (owner, 2026-11-13): after a crossing the analysis
+          was unsure about, the frame just after it with A and B boxed. The
+          analysis does not wait; answers are kept and used to fix who is who
+          once it finishes (core/crossings.py, /api/identity-answers). -#}
+      {#- Owner, 2026-11-15: the analysis's own A and B boxes were often what
+          was wrong, so the person draws their fighter on a plain picture
+          instead of choosing between them.
+          Owner, 2026-12-12: it sat below the facts, a scroll down, so it was
+          missed. Now straight under the video, the question above the picture,
+          and a button at the bottom of the screen while it is out of view. -#}
+      {% set who_a = (fighter_names|default({}, true)).get('A', 'Fighter A') %}
+      {% if not solo %}<div class="live-who" id="liveWho" hidden>
+        <div class="live-who-copy">
+          <strong>Draw a box around {{ who_a }}, head to feet.</strong>
+          <small id="liveWhoNote">They just crossed. The analysis keeps going; your box fixes who is who at the end.</small>
+        </div>
+        <div class="live-who-stage" id="liveWhoStage"><img id="liveWhoImage" alt="The fight just after the two fighters crossed" width="480" height="270"><canvas id="liveWhoCanvas" aria-label="Drag a box around {{ who_a }}, head to feet"></canvas></div>
+        <div class="live-who-buttons"><button class="btn" type="button" id="liveWhoSave" disabled>Use this box</button><button class="btn secondary" type="button" id="liveWhoClear" disabled>Draw again</button></div>
+      </div>
+      <button class="btn live-who-jump" type="button" id="liveWhoJump" hidden>Who is {{ who_a }}? Draw one box</button>{% endif %}
       {#- The bar belongs against the video it is describing. It used to sit
           below the event timeline with the percentage up in the page header, so
           on a phone the number and the bar were a scroll apart and neither was
@@ -72,22 +92,6 @@
         <div><dt>Round</dt><dd id="factRound">-</dd></div>
         {% if strike_counts_published and not solo %}<div><dt>Strikes so far <small>estimate</small></dt><dd id="factStrikes">-</dd></div>{% else %}<div><dt>Analysis quality</dt><dd id="factQuality">-</dd></div>{% endif %}
       </dl>
-      {#- Tap your fighter (owner, 2026-11-13): after a crossing the analysis
-          was unsure about, the frame just after it with A and B boxed. The
-          analysis does not wait; answers are kept and used to fix who is who
-          once it finishes (core/crossings.py, /api/identity-answers). -#}
-      {#- Owner, 2026-11-15: the analysis's own A and B boxes were often what
-          was wrong, so the person draws their fighter on a plain picture
-          instead of choosing between them. -#}
-      {% set who_a = (fighter_names|default({}, true)).get('A', 'Fighter A') %}
-      {% if not solo %}<div class="live-who" id="liveWho" hidden>
-        <div class="live-who-stage" id="liveWhoStage"><img id="liveWhoImage" alt="The fight just after the two fighters crossed" width="480" height="270"><canvas id="liveWhoCanvas" aria-label="Drag a box around {{ who_a }}, head to feet"></canvas></div>
-        <div class="live-who-copy">
-          <strong>Draw a box around {{ who_a }}, head to feet.</strong>
-          <small id="liveWhoNote">They just crossed. The analysis keeps going; your box fixes who is who at the end.</small>
-          <div class="live-who-buttons"><button class="btn" type="button" id="liveWhoSave" disabled>Use this box</button><button class="btn secondary" type="button" id="liveWhoClear" disabled>Draw again</button></div>
-        </div>
-      </div>{% endif %}
       <p class="playback-ahead" id="playbackAhead" hidden>The video is ahead of the analysis frontier. Playback can continue; new detections will appear only after WarriorIQ reaches this moment.</p>
     </section>
 
@@ -257,8 +261,15 @@ function renderWho(d){
   const q=open[0];
   if(whoFrame!==String(q.ask_frame)){whoFrame=String(q.ask_frame);whoReset();$('liveWhoImage').src=`/result/${encodeURIComponent(jobId)}/crossing/${whoFrame}.jpg?plain=1`}
   $('liveWhoNote').textContent=`At ${clock(q.ask_seconds)} they crossed${open.length>1?` (${open.length} to check)`:''}. The analysis keeps going; your box fixes who is who at the end.`;
-  card.hidden=false;
+  card.hidden=false;whoJumpUpdate();
 }
+// The question is easy to miss below the fold: a button at the bottom of the
+// screen while the card is open but out of view.
+let whoInView=true;
+function whoJumpUpdate(){const jump=$('liveWhoJump');if(jump)jump.hidden=$('liveWho').hidden||whoInView}
+if($('liveWho')&&'IntersectionObserver' in window){new IntersectionObserver(entries=>{whoInView=entries[0].isIntersecting;whoJumpUpdate()},{threshold:.35}).observe($('liveWho'))}
+// Moved to <body>: a glass card's backdrop filter would pin a fixed button to the card, not the screen.
+if($('liveWhoJump')){document.body.appendChild($('liveWhoJump'));$('liveWhoJump').addEventListener('click',()=>$('liveWho').scrollIntoView({behavior:'smooth',block:'center'}))}
 if($('liveWho')){
   const canvas=$('liveWhoCanvas');
   $('liveWhoImage').addEventListener('load',whoDraw);window.addEventListener('resize',whoDraw);
