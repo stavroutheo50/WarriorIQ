@@ -42,3 +42,36 @@ def test_an_invalid_invite_link_says_so():
     page = BrowserClient(web.app).get("/invite/not-a-real-code", follow_redirects=False)
     assert page.status_code == 404 and "This invite link is not valid any more." in page.text
     assert "/signup" in page.text
+
+
+def test_a_roster_fighter_can_be_taken_off_and_brought_back():
+    """F1: a fighter added to the roster could never be removed."""
+    import uuid
+
+    from core import db
+    from core.auth import register
+    client = BrowserClient(web.app)
+    email = f"roster-{uuid.uuid4().hex[:8]}@example.com"
+    register(email, "Strong-Local-Password")
+    client.post("/login", data={"email": email, "password": "Strong-Local-Password", "accept_policies": "true"})
+    profile_id = int(db.get_account_by_email(email)["profile_id"])
+    fighter = db.create_fighter(profile_id, "TEST Fighter")
+    db.set_pinned_fighter(profile_id, int(fighter["id"]))
+    assert "Remove from roster" in client.get("/camp").text
+    token = client.cookies.get("warrioriq_csrf")
+    done = client.post(f"/fighters/{fighter['id']}/archive", data={"csrf_token": token}, follow_redirects=False)
+    assert done.status_code == 303
+    assert int(fighter["id"]) not in {int(f["id"]) for f in db.list_fighters(profile_id)}
+    assert not db.get_profile(profile_id).get("pinned_fighter_id")
+    # Someone else's fighter, or one already gone: not found.
+    assert client.post(f"/fighters/{fighter['id']}/archive", data={"csrf_token": token},
+                       follow_redirects=False).status_code == 404
+    assert BrowserClient(web.app).post(f"/fighters/{fighter['id']}/archive", data={"csrf_token": token},
+                                       follow_redirects=False).status_code in {303, 403}
+    assert db.create_fighter(profile_id, "TEST Fighter")["id"] == fighter["id"]       # re-adding restores
+    stranger = f"stranger-{uuid.uuid4().hex[:8]}@example.com"
+    register(stranger, "Strong-Local-Password")
+    theirs = db.create_fighter(int(db.get_account_by_email(stranger)["profile_id"]), "Their fighter")
+    assert client.post(f"/fighters/{theirs['id']}/archive", data={"csrf_token": token},
+                       follow_redirects=False).status_code == 404
+    assert int(theirs["id"]) in {int(f["id"]) for f in db.list_fighters(int(theirs["profile_id"]))}

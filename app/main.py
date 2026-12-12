@@ -73,7 +73,7 @@ from core.config import (
 from core.annotations import accuracy_summary, export_sequence
 from core.model_validation import audit_dataset_split
 from core.release_validation import assess_end_to_end_validation, end_to_end_metadata
-from core.db import (add_coach_drill, list_coach_drills, remove_coach_drill, set_pinned_fighter,
+from core.db import (add_coach_drill, archive_fighter, list_coach_drills, remove_coach_drill, set_pinned_fighter,
                      update_fighter_training)
 from core.db import (check_email_verification_code, code_attempts_left, new_account_ids_between,
                      unverified_account_ids_between, update_weekly_email, weekly_email_account_ids)
@@ -9666,6 +9666,24 @@ def pin_fighter(request: Request, fighter_id: int, next: str = Form("/camp")):
         raise HTTPException(404)
     set_pinned_fighter(profile_id, fighter_id)
     return RedirectResponse(_safe_next(next or "/camp"), status_code=303)
+
+
+@app.post("/fighters/{fighter_id}/archive", dependencies=[Depends(require_csrf)])
+def archive_roster_fighter(request: Request, fighter_id: int):
+    """Take a fighter off the roster (QA, 2026-12-12: there was no way to).
+
+    Archived, not deleted (core.db.archive_fighter): their fights stay in the
+    library, and adding a fighter with the same name brings them back.
+    """
+    profile_id = _profile_id(request)
+    if profile_id is None:
+        return RedirectResponse("/login", status_code=303)
+    if fighter_id not in {int(f["id"]) for f in list_fighters(profile_id)}:
+        raise HTTPException(404)
+    archive_fighter(profile_id, fighter_id)
+    if int((get_profile(profile_id) or {}).get("pinned_fighter_id") or 0) == fighter_id:
+        set_pinned_fighter(profile_id, None)
+    return RedirectResponse("/camp#roster", status_code=303)
 
 
 @app.post("/fighters/{fighter_id}/training", dependencies=[Depends(require_csrf)])

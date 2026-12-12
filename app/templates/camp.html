@@ -200,7 +200,11 @@
   })();
   </script>
 
-  {% if roster %}<p class="small muted">On the roster: {{roster|map(attribute="name")|join(", ")}}</p>{% endif %}
+  {#- Each fighter can be taken off the roster (QA, 2026-12-12: there was no
+      way to). Archived, not deleted: fights stay, re-adding the name restores. -#}
+  {% if roster %}<ul class="list-clean roster-list">{% for f in roster %}<li><span>{{ f.name }}</span><form class="roster-remove" method="post" action="/fighters/{{ f.id }}/archive" data-name="{{ f.name }}"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button class="text-link" type="submit">Remove from roster</button></form></li>{% endfor %}</ul>
+  <p class="small muted">Removing keeps their fights in your library. Add the same name again to bring them back.</p>
+  <script nonce="{{ request.state.csp_nonce }}">document.querySelectorAll('.roster-remove').forEach(form=>form.addEventListener('submit',event=>{if(!confirm(`Take ${form.dataset.name} off the roster? Their fights stay in your library.`))event.preventDefault()}));</script>{% endif %}
 </section>
 {#- Each fight the progress leaves out, with the step that fixes it (C5, QA
     2026-10-11): 13 of 47 were dropped with only a count to say so. -#}
