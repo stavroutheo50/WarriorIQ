@@ -188,6 +188,7 @@ from app import site_backup
 from app import qa_fighters
 from app import accuracy as accuracy_answers
 from app import fight_summary
+from app.fight_lab import build as build_fight_lab
 from app.guard_check import is_guard_check
 from app.progress_periods import period_summary
 from core.build_info import ANALYSIS_VERSION, analysis_fingerprint, code_differences, engine_name, release_version, result_check
@@ -491,6 +492,7 @@ def _sender_address() -> str:
 
 templates.env.globals["sender_address"] = _sender_address
 templates.env.globals["scout"] = scout
+templates.env.globals["fight_lab"] = build_fight_lab
 templates.env.globals["did_well"] = did_well
 # The fight in one screen at the top of the report (app/fight_summary.py, 2026-12-05).
 templates.env.globals["fight_summary"] = fight_summary.build

@@ -1,0 +1,12 @@
+{#- The scout card's body (core/scout.py): shared by the "Scout" section and the fight lab's scout tab. Needs `sc`, `focus`, `names` and `job_id`. -#}
+  <div class="scout-grid">
+    <div class="scout-col scout-open"><h3>Where they were open</h3>
+      {% for o in sc.openings %}<article><strong>{{ o.title }}</strong>{% if o.measured %}<span>{{ o.label }}: {{ o.measured }}</span>{% endif %}{% if o.moments %}<div class="fix-first-times">{% for m in o.moments %}<a class="fix-first-time" href="/replay/{{ job_id }}?t={{ '%.2f'|format([m.seconds - 1, 0]|max) }}">{{ m.clock }}</a>{% endfor %}</div>{% endif %}</article>
+      {% else %}<p class="small muted">Nothing they did was clearly below the usual range in this fight.</p>{% endfor %}</div>
+    <div class="scout-col scout-good"><h3>What they did well</h3>
+      {% for g in sc.good %}<article><strong>{{ g.title }}</strong>{% if g.measured %}<span>{{ g.label }}: {{ g.measured }}</span>{% endif %}</article>
+      {% else %}<p class="small muted">No clear strength stood out in this fight.</p>{% endfor %}</div>
+  </div>
+  <table class="scout-table"><thead><tr><th scope="col">Measurement</th><th scope="col">{{ names.get(sc.opponent, 'Fighter ' ~ sc.opponent) }}</th><th scope="col">{{ names.get(focus, 'You') if focus in ['A','B'] else 'You' }}</th></tr></thead><tbody>
+  {% for row in sc.rows %}<tr><th scope="row">{{ row.label }}</th><td>{{ row.theirs }}</td><td>{{ row.yours or '—' }}</td></tr>{% endfor %}
+  </tbody></table>

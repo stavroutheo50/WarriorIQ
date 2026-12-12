@@ -1,0 +1,160 @@
+{#- The fight lab (owner, 2026-12-12, from the approved mock-up): the report's
+    measurements as one screen of graphs, the scout card and every number in
+    tabs beside it. Every value comes from app/fight_lab.py, which arranges
+    what the analysis measured and leaves out what it did not. Without script
+    all three tabs show, one under the other. Needs `lab`, `names`, `job_id`,
+    `colour_a`/`colour_b` (the face-off's corner colours) and `stat_sheet`. -#}
+{% set mine_c = colour_a if lab.focus == 'A' else colour_b %}{% set their_c = colour_b if lab.focus == 'A' else colour_a %}
+{% set mine_name = names.get(lab.focus, 'You') %}{% set their_name = names.get(lab.other, 'Opponent') %}
+<section class="fight-lab lab-mine-{{ mine_c }} lab-theirs-{{ their_c }} lab-a-{{ colour_a }}" id="fightLab" aria-labelledby="fightLabTitle">
+  <h2 class="visually-hidden" id="fightLabTitle">Fight lab</h2>
+  <header class="lab-card">
+    <div class="lab-side lab-mine"><span class="lab-role">You &middot; {{ mine_c }} corner</span><strong>{{ mine_name }}</strong>{% if lab.seen[lab.focus] is not none %}<small class="wiq-num">Seen {{ lab.seen[lab.focus] }}% of the fight</small>{% endif %}</div>
+    {% if lab.radar %}<div class="lab-headline"><strong>You were higher on {{ lab.radar.higher }} of {{ lab.radar.count }} measures</strong><small>Measured from this video only. One fight is a sample.</small></div>{% endif %}
+    <div class="lab-side lab-theirs"><span class="lab-role">Opponent &middot; {{ their_c }} corner</span><strong>{{ their_name }}</strong>{% if lab.seen[lab.other] is not none %}<small class="wiq-num">Seen {{ lab.seen[lab.other] }}% of the fight</small>{% endif %}</div>
+  </header>
+
+  <div class="lab-tabs" role="tablist" aria-label="Report views" hidden data-lab-tabs>
+    <button type="button" role="tab" id="labTabOverview" aria-controls="labOverview" aria-selected="true">Overview</button>
+    {% if lab.scout %}<button type="button" role="tab" id="labTabScout" aria-controls="scout" aria-selected="false" tabindex="-1">Scout the {{ their_c }} corner</button>{% endif %}
+    <button type="button" role="tab" id="labTabNumbers" aria-controls="labNumbers" aria-selected="false" tabindex="-1">Every number</button>
+  </div>
+
+  <div class="lab-panel lab-grid" id="labOverview" role="tabpanel" aria-labelledby="labTabOverview">
+    {% if lab.radar %}{% set r = lab.radar %}
+    <figure class="lab-tile">
+      <figcaption><strong>Fighter profile</strong><small>0&ndash;100 on each measure</small></figcaption>
+      <svg class="lab-radar" viewBox="0 0 {{ r.size|int }} {{ r.size|int }}" role="img" aria-label="Profile shape. {% for a in r.axes %}{{ a.label }}: you {{ a.mine }}, opponent {{ a.theirs }}. {% endfor %}">
+        {% for ring in r.rings %}<polygon class="lab-ring" points="{{ ring }}"></polygon>{% endfor %}
+        {% for a in r.axes %}<line class="lab-ring" x1="{{ r.size / 2 }}" y1="{{ r.size / 2 }}" x2="{{ a.x2 }}" y2="{{ a.y2 }}"></line>{% endfor %}
+        <polygon class="lab-shape-theirs" points="{{ r.theirs }}"></polygon>
+        <polygon class="lab-shape-mine" points="{{ r.mine }}"></polygon>
+        {% for a in r.axes %}<text x="{{ a.x }}" y="{{ a.y }}" text-anchor="{{ a.anchor }}">{{ a.label }}</text>{% endfor %}
+      </svg>
+      <ul class="lab-legend">{% for a in r.axes %}<li><span>{{ a.label }}{% if a.label == 'Guard' %} <i>experimental</i>{% elif a.label == 'Output' %} <i>estimate</i>{% endif %}</span><b class="lab-c-mine wiq-num">{{ a.mine }}</b><b class="lab-c-theirs wiq-num">{{ a.theirs }}</b></li>{% endfor %}</ul>
+      <p class="lab-note">Bigger shape, higher on that measure. Pressure 50 is even.{% if r.relative %} Output is strikes thrown, with the busier fighter at 100.{% endif %}</p>
+    </figure>
+    {% endif %}
+
+    {% if lab.momentum %}{% set mo = lab.momentum %}
+    <figure class="lab-tile lab-wide">
+      <figcaption><strong>Momentum &middot; who was walking forward</strong><small>{{ mo.start_clock }}&ndash;{{ mo.end_clock }}</small></figcaption>
+      <svg class="lab-momentum" viewBox="0 0 {{ mo.width|int }} {{ mo.height|int }}" preserveAspectRatio="none" role="img" aria-label="Who was walking forward through the fight: you for {{ mo.mine_clock }}, your opponent for {{ mo.theirs_clock }}, even for {{ mo.even_clock }}.">
+        {% for m in mo.marks %}<line class="lab-grid-line" x1="{{ m.x }}" y1="0" x2="{{ m.x }}" y2="{{ mo.height }}"></line>{% endfor %}
+        <line class="lab-mid" x1="0" y1="{{ mo.mid }}" x2="{{ mo.width }}" y2="{{ mo.mid }}"></line>
+        {% for a in mo.mine_areas %}<polygon class="lab-area-mine" points="{{ a }}"></polygon>{% endfor %}
+        {% for a in mo.their_areas %}<polygon class="lab-area-theirs" points="{{ a }}"></polygon>{% endfor %}
+        {% for l in mo.lines %}<polyline class="lab-line" points="{{ l }}"></polyline>{% endfor %}
+      </svg>
+      <div class="lab-ticks" aria-hidden="true">{% for m in mo.marks %}<span style="--x: {{ (m.x / mo.width * 100)|round(1) }}%">{{ m.clock }}</span>{% endfor %}</div>
+      <div class="lab-axis" aria-hidden="true"><span class="lab-c-mine">&uarr; {{ mine_name }} forward</span><span class="lab-c-theirs">{{ their_name }} forward &darr;</span></div>
+      <div class="lab-stats">
+        <div class="lab-stat-mine"><b class="wiq-num">{{ mo.mine_clock }}</b><span>you walked forward</span></div>
+        <div class="lab-stat-theirs"><b class="wiq-num">{{ mo.theirs_clock }}</b><span>they walked forward</span></div>
+        <div><b class="wiq-num">{{ mo.even_clock }}</b><span>even</span></div>
+      </div>
+    </figure>
+    {% endif %}
+
+    {% if lab.duels %}
+    <section class="lab-tile" aria-labelledby="labDuels">
+      <h3 class="lab-title" id="labDuels">Head to head</h3>
+      <dl class="lab-duels">
+        {% for d in lab.duels %}<div>
+          <dt>{{ d.label }}{% if d.unit %} <small>{{ d.unit }}</small>{% endif %}{% if d.note %} <i>{{ d.note }}</i>{% endif %}</dt>
+          <dd class="lab-c-mine wiq-num">{{ d.mine }}</dd><dd class="lab-c-theirs wiq-num">{{ d.theirs }}</dd>
+          <dd class="lab-bar" aria-hidden="true"><i class="lab-bar-mine" style="--share: {{ d.share }}%"></i><i class="lab-bar-theirs" style="--share: {{ 100 - d.share }}%"></i></dd>
+        </div>{% endfor %}
+      </dl>
+    </section>
+    {% endif %}
+
+    {% if lab.moved or lab.ranges %}
+    <section class="lab-tile" aria-labelledby="labMoved">
+      <h3 class="lab-title" id="labMoved">How you moved</h3>
+      {% if lab.moved %}{% for who, parts, cls in [(mine_name, lab.moved.mine, 'mine'), (their_name, lab.moved.theirs, 'theirs')] %}
+      <p class="lab-split-who lab-c-{{ cls }}">{{ who }}</p>
+      <div class="lab-split lab-split-{{ cls }}" role="img" aria-label="{{ who }}: {% for p in parts %}{{ p.label }} {{ p.share|round|int }}%{{ ', ' if not loop.last }}{% endfor %}">{% for p in parts %}{% if p.share >= 1 %}<i class="lab-part-{{ loop.index }}" style="--w: {{ p.share }}%" title="{{ p.label }} {{ p.clock }}">{% if p.share >= 12 %}{{ p.share|round|int }}%{% endif %}</i>{% endif %}{% endfor %}</div>
+      {% endfor %}
+      <ul class="lab-keys">{% for p in lab.moved.mine %}<li><i class="lab-part-{{ loop.index }}"></i>{{ p.label }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if lab.ranges %}
+      <p class="lab-split-who">Distance between you</p>
+      <div class="lab-split lab-split-range" role="img" aria-label="{% for p in lab.ranges %}{{ p.label }} range {{ p.share|round|int }}%{{ ', ' if not loop.last }}{% endfor %}">{% for p in lab.ranges %}{% if p.share >= 1 %}<i class="lab-range-{{ loop.index }}" style="--w: {{ p.share }}%" title="{{ p.label }} {{ p.clock }}">{% if p.share >= 12 %}{{ p.label }} {{ p.share|round|int }}%{% endif %}</i>{% endif %}{% endfor %}</div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if lab.output %}{% set o = lab.output %}
+    <figure class="lab-tile">
+      <figcaption><strong>Output &middot; strikes every {{ o.bucket_seconds }} s</strong><small>estimate</small></figcaption>
+      <div class="lab-steps" role="img" aria-label="Strikes thrown every {{ o.bucket_seconds }} seconds; the busiest stretch had {{ o.peak }}.">
+        {% for s in o.steps %}<div title="{{ s.label }}: {{ mine_name }} {{ s.mine }}, {{ their_name }} {{ s.theirs }}"><i class="lab-step-mine" style="--h: {{ s.mine_h }}%"></i><i class="lab-step-theirs" style="--h: {{ s.theirs_h }}%"></i>{% if loop.index0 % o.label_every == 0 %}<span>{{ s.label }}</span>{% endif %}</div>{% endfor %}
+      </div>
+      <p class="lab-note">{% if o.mine_best %}Your busiest: <b class="lab-c-mine wiq-num">{{ o.mine_best.count }}</b> at {{ o.mine_best.clock }}.{% endif %}{% if o.theirs_best %} Theirs: <b class="lab-c-theirs wiq-num">{{ o.theirs_best.count }}</b> at {{ o.theirs_best.clock }}.{% endif %} Counted automatically; a total can be well off.</p>
+    </figure>
+    {% endif %}
+
+    {% if lab.moments %}
+    <section class="lab-tile lab-full" aria-labelledby="labKeys">
+      <h3 class="lab-title" id="labKeys">What stood out</h3>
+      <ul class="lab-keys-list">{% for k in lab.moments %}<li><span>{{ k.text }}</span>{% if k.seconds is not none %}<a class="lab-time wiq-num" href="/replay/{{ job_id }}?t={{ '%.2f'|format([k.seconds - 1, 0]|max) }}" aria-label="Watch from {{ k.clock }}">&#9654; {{ k.clock }}</a>{% endif %}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+  </div>
+
+  {% if lab.scout %}{% set sc = lab.scout %}{% set focus = lab.focus %}
+  <div class="lab-panel" id="scout" role="tabpanel" aria-labelledby="labTabScout">
+    <h3 class="lab-panel-title">{{ their_name }}, from this fight</h3>
+    <p class="muted">Here is the other corner the way a coach would scout them. Measured from this video only: one fight is a sample, not a whole style.</p>
+    {% include "_scout_body.html" %}
+  </div>
+  {% endif %}
+
+  <div class="lab-panel" id="labNumbers" role="tabpanel" aria-labelledby="labTabNumbers">
+    {% include "_stat_sheet.html" %}
+  </div>
+  <p class="lab-method">Method: positions measured frame by frame &middot; strikes are estimates &middot; guard is experimental &middot; one fight is a sample, not a whole style.</p>
+</section>
+<script nonce="{{ request.state.csp_nonce }}">
+(() => {
+  // Tabs. Without script every panel shows, one under the other.
+  const lab = document.getElementById('fightLab');
+  const bar = lab && lab.querySelector('[data-lab-tabs]');
+  if (!bar) return;
+  const tabs = Array.from(bar.querySelectorAll('[role="tab"]'));
+  const pick = (tab, focus) => {
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) tab.focus();
+  };
+  bar.hidden = false;
+  lab.classList.add('lab-tabbed');
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => pick(tab));
+    tab.addEventListener('keydown', (event) => {
+      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (step) { event.preventDefault(); pick(tabs[(i + step + tabs.length) % tabs.length], true); }
+    });
+  });
+  // A link to a part inside a tab (the jump bar's "Fight stats" and "Scout")
+  // opens that tab before the page scrolls to it.
+  const open = (id) => {
+    const target = id && document.getElementById(id);
+    const panel = target && lab.contains(target) ? target.closest('[role="tabpanel"]') : null;
+    const tab = panel && tabs.find((t) => t.getAttribute('aria-controls') === panel.id);
+    if (tab) pick(tab);
+  };
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest && event.target.closest('a[href^="#"]');
+    if (link) open(link.getAttribute('href').slice(1));
+  }, true);
+  window.addEventListener('hashchange', () => open(location.hash.slice(1)));
+  pick(tabs[0]);
+  open(location.hash.slice(1));
+})();
+</script>
