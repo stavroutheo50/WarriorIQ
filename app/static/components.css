@@ -889,7 +889,11 @@
 .moment-mark.good{top:12px;background:var(--wiq-success)}
 .moment-mark.bad{bottom:12px;background:#e0a43a}
 .moment-mark:hover,.moment-mark:focus-visible{outline:2px solid var(--wiq-text);outline-offset:1px}
-.moment-down{position:absolute;top:50%;transform:translate(-50%,-50%);color:var(--wiq-text);font-size:13px;line-height:1;text-decoration:none}
+.moment-down{position:absolute;top:50%;transform:translate(-50%,-50%);color:var(--wiq-text);font-size:13px;line-height:1;text-decoration:none;display:grid;place-items:center;width:32px;height:32px}
+/* A bigger place to tap than to see: a 9 px bar or a 13 px arrow is hard to hit
+   with a thumb (phone sweep, 2026-12-13). Kept narrow sideways, where marks sit
+   close together, so one never covers its neighbour's centre. */
+.moment-mark::after{content:"";position:absolute;inset:-8px -5px}
 .moment-list{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none}
 .moment-list li{border:0;padding:0}
 .moment-all{margin-top:10px}
