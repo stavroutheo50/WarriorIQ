@@ -855,6 +855,17 @@ def _analysed_span(info, start_seconds: float, end_seconds: float, seed_seconds:
     }
 
 
+class _SeedUnconfirmed(Exception):
+    """The forward pass reached the picked frame and A and B were not on the boxes drawn.
+
+    _analyze_from_seed then analyses again from the picked frame and keeps
+    only that run, so nothing after this point of the first pass is ever used.
+    It used to carry on to the end of the video regardless: on a fight picked
+    at 0:30 of 1:30, a minute analysed and thrown away before the run that
+    counts had started (2026-12-13).
+    """
+
+
 class UnreadableVideo(RuntimeError):
     """No decoder on the analysis machine can read this video's frames."""
 
@@ -970,15 +981,19 @@ def _analyze_from_seed(req: AnalysisRequest, progress_callback: ProgressCallback
     # model output it computes is kept for the forward pass to track from
     # rather than computed a second time (PoseTracker.prepare_detections).
     pose_tracker.forget_prepared()
+    unconfirmed = False
     try:
         result = _analyze_with_backtrack(
             req, progress_callback, info=info, fps=fps, requested_start=requested_start,
             seed_seconds=seed_seconds, seed_frame=seed_frame, start_frame=start_frame,
             pose_tracker=pose_tracker, seed_kit=seed_kit, measured=measured, imgsz=imgsz,
             stride=planned.stride, report_progress=report_progress, wrapper_started=wrapper_started)
+    except _SeedUnconfirmed as failure:
+        LOGGER.info("seed_unconfirmed_first_pass_stopped job=%s reason=%s", getattr(req, "job_id", None), failure)
+        result, unconfirmed = None, True
     finally:
         pose_tracker.forget_prepared()
-    if ((result or {}).get("tracking") or {}).get("identity_seed_confirmed") is False:
+    if unconfirmed or ((result or {}).get("tracking") or {}).get("identity_seed_confirmed") is False:
         # Arriving at the frame the person picked, the fighters followed from
         # earlier were not on the boxes they drew. Since 2026-11-01 that
         # withholds every number in the report, so keeping the whole video
@@ -1072,7 +1087,10 @@ def _analyze_with_backtrack(req: AnalysisRequest, progress_callback: ProgressCal
         req, start_seconds=forward_start, selection_seconds=None,
         fighter_a_box=start_boxes[0], fighter_b_box=start_boxes[1])
     seed_check = {"frame": seed_frame, "a_box": list(req.fighter_a_box), "b_box": list(req.fighter_b_box),
-                  "window_frames": int(round(1.5 * fps))}
+                  "window_frames": int(round(1.5 * fps)),
+                  # The caller re-runs from the picked frame when the check fails
+                  # (_analyze_from_seed), so the pass stops there (_SeedUnconfirmed).
+                  "rerun_on_failure": True}
     seed_pair = (handoff.seed_a, handoff.seed_b) if handoff.seed_a is not None and handoff.seed_b is not None else None
     return _analyze(forward, progress_callback, seed_seconds=seed_seconds,
                     handoff=handoff_record, seed_check=seed_check, excluded_reason=excluded_reason,
@@ -1755,6 +1773,8 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                     seed_check["done"] = True
                     if "partial" not in seed_check["verdicts"]:
                         seed_check["failed"] = "unconfirmed"
+                if seed_check.get("failed") and seed_check.get("rerun_on_failure"):
+                    raise _SeedUnconfirmed(seed_check["failed"])
 
             analyzed_frames += 1
             if fighter_a is not None:

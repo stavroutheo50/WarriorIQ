@@ -327,3 +327,62 @@ def test_backward_pass_progress_is_sent_every_few_seconds_not_every_sample():
         if due(last, now, sample / 1059):
             sent, last = sent + 1, now
     assert sent <= 25
+
+
+def test_buffered_samples_are_the_same_files_however_they_are_saved(tmp_path):
+    """Saving runs on a few threads (2026-12-13); each JPEG must be byte for byte
+    what saving it in turn wrote, and a sample kept under two keys is two files."""
+    import cv2
+    import numpy as np
+
+    from core import backtrack
+
+    video = tmp_path / "clip.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (160, 120))
+    rng = np.random.default_rng(1)
+    for _ in range(30):
+        writer.write(rng.integers(0, 255, (120, 160, 3), dtype=np.uint8))
+    writer.release()
+    wanted = [3, 7, 7, 12, 20, 29]
+    seen = {}
+
+    def keep(index, image):
+        seen[index] = image.copy()
+
+    folder = tmp_path / "frames"
+    folder.mkdir()
+    stored, _cuts = backtrack._buffer_samples(str(video), wanted, folder, lambda: True, on_frame=keep)
+    assert sorted(stored) == sorted(set(wanted))
+    for index, path in stored.items():
+        ok, expected = cv2.imencode(".jpg", seen[index], [cv2.IMWRITE_JPEG_QUALITY, 92])
+        assert ok and path.read_bytes() == expected.tobytes()
+
+
+def test_failed_check_at_the_picked_frame_stops_the_first_pass_and_reruns_from_it(monkeypatch):
+    """The first pass used to carry on to the end of the video after the check
+    failed, and all of it was thrown away for the re-run (2026-12-13). It now
+    stops there; the re-run from the picked frame is still what is returned."""
+    req = AnalysisRequest(video_path="fight.mp4", fighter_a_box=[0, 0, 10, 20], fighter_b_box=[20, 0, 30, 20],
+                          start_seconds=0.0, selection_seconds=30.0, job_id="job")
+    monkeypatch.setattr(analyzer, "get_video_info",
+                        lambda _path: SimpleNamespace(fps=30.0, duration=90.0, width=1920, height=1080))
+    tracker = SimpleNamespace(forget_prepared=lambda: None)
+    monkeypatch.setattr(analyzer, "get_pose_tracker", lambda: tracker)
+    monkeypatch.setattr(analyzer, "_seed_frame_kit", lambda *a, **k: None)
+    monkeypatch.setattr(analyzer, "_measure_footage",
+                        lambda *a, **k: SimpleNamespace(measured=False, recommended_inference_size=None))
+
+    def first_pass(*_args, **_kwargs):
+        raise analyzer._SeedUnconfirmed("swapped")
+
+    calls = []
+
+    def rerun(request, _progress, **kwargs):
+        calls.append((request.start_seconds, request.selection_seconds, kwargs.get("excluded_reason")))
+        return {"tracking": {"identity_seed_confirmed": None}}
+
+    monkeypatch.setattr(analyzer, "_analyze_with_backtrack", first_pass)
+    monkeypatch.setattr(analyzer, "_analyze", rerun)
+    result = analyzer._analyze_from_seed(req, None)
+    assert calls == [(30.0, None, "unverified")]
+    assert result == {"tracking": {"identity_seed_confirmed": None}}
