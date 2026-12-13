@@ -134,6 +134,10 @@ class Settings:
     # the pose model 10 ms. On runs it at a quarter of each side instead of a
     # half. Off until run-speed-test.bat shows who-is-who does not get worse.
     fast_camera_motion: bool = env_bool("WARRIORIQ_FAST_CAMERA_MOTION", False)
+    # Threads for OpenCV's own work (camera motion, colour conversion,
+    # resizing). Ultralytics sets it to one when it is imported; -1 gives
+    # OpenCV back its default, every core (core/pose_tracker.py).
+    opencv_threads: int = int(os.getenv("WARRIORIQ_OPENCV_THREADS", "-1"))
     # "auto" selects CUDA when available and CPU everywhere else.
     device: str = os.getenv("WARRIORIQ_DEVICE", "auto")
     # SQLite's default rollback journal takes an exclusive lock for every

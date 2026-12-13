@@ -13,11 +13,24 @@ from core.config import SETTINGS
 from core.preflight import TARGET_SUBJECT_PX
 from ultralytics import YOLO
 from ultralytics.engine.results import Results
+import cv2
 from core.identity import appearance_hist, pose_signature
 from core.kit import HANDOFF_MIN_BOX_HEIGHT, region_colours
 from core.referee import referee_probabilities, torso_skin_share
 from core.reid import embed
 from core.types import PersonObservation
+
+
+# Importing Ultralytics switches OpenCV to a single thread
+# (ultralytics/utils/__init__.py: cv2.setNumThreads(0), there for PyTorch
+# DataLoader workers, which the analysis never uses). Everything OpenCV does
+# around the pose model then ran on one core: BoT-SORT's camera-motion
+# estimate alone was 21 ms of every analysed frame on the RTX 5060 PC, more
+# than twice the pose model (admin speed table, 2026-12-13). Given its threads
+# back, the same 57 frames of 1080p took 24.5 ms instead of 58 ms on a 4-core
+# machine, with every track, box, joint and appearance vector byte-identical:
+# the work is the same, only spread over the cores.
+cv2.setNumThreads(SETTINGS.opencv_threads)
 
 LOGGER = logging.getLogger("warrioriq.pose")
 
