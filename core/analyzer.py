@@ -254,7 +254,7 @@ from core.scoring import (
 _PLURAL_FAMILY = {"punch": "punches", "kick": "kicks", "knee": "knees"}
 from core.types import AnalysisProgress, AnalysisRequest, PersonObservation, PoseFrame, RoundSpec
 from core.video import (
-    SourceTimestampClock, build_round_schedule, decodable_copy, decoding_rotation, get_video_info,
+    FrameReader, SourceTimestampClock, build_round_schedule, decodable_copy, decoding_rotation, get_video_info,
     open_capture, opencv_decodes,
     requested_segment_end, round_at_time,
 )
@@ -805,8 +805,9 @@ def _seed_frame_kit(video_path: str, frame_index: int, box_a, box_b) -> dict | N
     """
     capture = open_capture(video_path)
     try:
-        capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
-        ok, frame = capture.read()
+        # The same picture read_frame showed the person (core/video.py FrameReader).
+        reader = FrameReader(capture, capture.get(cv2.CAP_PROP_FPS))
+        ok, frame = reader.read() if reader.seek(frame_index) else (False, None)
     finally:
         capture.release()
     if not ok or frame is None:
@@ -1286,8 +1287,10 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
     cap = open_capture(req.video_path)
     if not cap.isOpened():
         raise RuntimeError("Could not open fight video")
-    cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
-    ok, first_frame = cap.read()
+    # Frame numbers by timestamp, so they name the same pictures the frame
+    # picker, the backward pass and the recovery sweeps read (FrameReader).
+    cap = FrameReader(cap, info.fps)
+    ok, first_frame = cap.read() if cap.seek(start_frame) else (False, None)
     if not ok or first_frame is None:
         cap.release()
         raise RuntimeError("Could not read the selected fight-start frame")
@@ -1308,18 +1311,19 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
     warm_frames = int(round(SETTINGS.identity_warmup_seconds * info.fps))
     warm_start = max(0, start_frame - warm_frames)
     if warm_frames > 0 and warm_start < start_frame:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, warm_start)
-        warm_index = warm_start
-        while warm_index < start_frame:
-            warm_ok, warm_frame = cap.read()
-            if not warm_ok or warm_frame is None:
-                break
-            if (warm_index - warm_start) % max(1, quality.stride) == 0:
-                warm_samples.append((warm_index, pose_tracker.track(warm_frame, quality.imgsz, frame_index=warm_index)))
-            warm_index += 1
+        next_warm = warm_start
+        if cap.seek(warm_start):
+            while True:
+                warm_ok, warm_frame = cap.read()
+                if not warm_ok or warm_frame is None or cap.number >= start_frame:
+                    break
+                warm_index = cap.number
+                if warm_index >= next_warm:
+                    warm_samples.append((warm_index, pose_tracker.track(warm_frame, quality.imgsz, frame_index=warm_index)))
+                    while next_warm <= warm_index:
+                        next_warm += max(1, quality.stride)
         # Back to the frame the user actually selected on.
-        cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
-        warm_ok, rewound = cap.read()
+        warm_ok, rewound = cap.read() if cap.seek(start_frame) else (False, None)
         if not warm_ok or rewound is None:
             cap.release()
             raise RuntimeError("Could not re-read the fight-start frame after warm-up")
@@ -1427,7 +1431,9 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
              manager, None, quality, stage="analysis")
     # SAM2 reads the segment independently. Resume the pose pass immediately
     # after the already-consumed selection frame.
-    cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame + 1)
+    if not cap.seek(start_frame) or not cap.grab():
+        cap.release()
+        raise RuntimeError("Could not re-read the fight-start frame")
     pose_pass_start = time.perf_counter()
     # Where each analysed frame's time goes, so the next speed-up is chosen by
     # measurement rather than guessed at. Pose model and appearance are timed
@@ -1562,8 +1568,13 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                 fed = feed.next()
                 if fed is None:
                     break
-                if fed.source_frame != source_frame:
+                # Numbered by timestamp (FrameReader): one number per picture,
+                # so a variable-rate file can skip a number but never repeat one.
+                if fed.source_frame <= current_frame:
                     raise RuntimeError("frame feed out of step with the analysis loop")
+                if fed.source_frame > end_frame:
+                    break
+                source_frame = fed.source_frame
                 current_frame = source_frame
                 pts_ms = fed.pts_ms
                 decoded_seconds = source_clock.seconds(source_frame, pts_ms)

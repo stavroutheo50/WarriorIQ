@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 from core.config import SETTINGS
-from core.video import open_capture
+from core.video import FrameReader, open_capture, sampled_frames
 
 
 def sam_sampling_stride(source_fps: float, total_source_frames: int) -> int:
@@ -137,19 +137,17 @@ class _SampledFrames:
 
     def _run(self) -> None:
         try:
-            source = self._start
-            while source < self._end and not self._stopped.is_set():
-                # read() is grab() + retrieve(); a failed grab is where read()
-                # would have stopped too.
-                if not self._cap.grab():
+            # Numbered by timestamp, like the frame pass (core/video.py FrameReader).
+            if not isinstance(self._cap, FrameReader):
+                self._cap = FrameReader(self._cap, self._cap.get(cv2.CAP_PROP_FPS))
+            for source in sampled_frames(self._cap, self._start, self._end, self._stride):
+                if self._stopped.is_set():
                     break
-                if (source - self._start) % self._stride == 0:
-                    ok, frame = self._cap.retrieve()
-                    if not ok or frame is None:
-                        break
-                    if not self._put((source, _DecodedClip.prepare(frame, self._image_size), frame.shape[:2])):
-                        return
-                source += 1
+                ok, frame = self._cap.retrieve()
+                if not ok or frame is None:
+                    break
+                if not self._put((source, _DecodedClip.prepare(frame, self._image_size), frame.shape[:2])):
+                    return
         except BaseException as exc:  # noqa: BLE001 - handed to the reading thread
             self._error = exc
         finally:
@@ -541,7 +539,7 @@ class SamRecovery:
         try:
             if not cap.isOpened():
                 raise RuntimeError("Could not open video for SAM2 propagation")
-            cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+            cap = FrameReader(cap, source_fps)
             height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
             width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             saved = 0

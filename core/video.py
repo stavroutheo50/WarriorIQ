@@ -139,6 +139,138 @@ def open_capture(path, threads: int | None = None):
     return _TurnedCapture(capture, turn) if turn else capture
 
 
+class FrameReader:
+    """A capture whose frame numbers mean the same picture however it was reached.
+
+    A frame's number is its own timestamp times the file's average frame rate,
+    and seeking to a number lands on the frame at that time. On a constant-rate
+    video that is exactly the frame's position in the file, so nothing changes.
+
+    On a variable-rate phone video it is not, and both other ways of numbering
+    frames go wrong. Counting from wherever a seek landed drifts: on the
+    owner's marked fight (2026-12-12, average 31.66 fps, about 44 fps for the
+    first minute) "frame 680" was 15.6 s by counting and 21.5 s by seeking -
+    5.9 s apart. And OpenCV's own seek lands 0.2-0.3 s from the time it was
+    asked for. The backward identity pass counted to the frame the person drew
+    their boxes on, found nobody on the boxes there, and cut the opening of the
+    fight ("not_detected_at_seed"), and its saved poses were reused by the
+    forward pass under numbers that meant other pictures there.
+
+    Use like a capture: ``seek(number)``, then ``grab()`` / ``retrieve()``;
+    ``number`` is the frame just grabbed. A frame closer to the previous one
+    than the average rate allows shares its number and is skipped; a frame
+    with no usable timestamp is numbered by counting, as before.
+    """
+
+    def __init__(self, capture, fps: float):
+        self._capture = capture
+        self.fps = float(fps) if fps and math.isfinite(fps) and fps > 0 else 30.0
+        self.number: int | None = None
+        self._last_ms: float | None = None
+        self._pending = False
+
+    def _numbered(self, pts_ms: float) -> int | None:
+        if math.isfinite(pts_ms) and pts_ms >= 0.0 and (self._last_ms is None or pts_ms > self._last_ms):
+            self._last_ms = pts_ms
+            number = int(round(pts_ms / 1000.0 * self.fps))
+            if self.number is not None and number <= self.number:
+                return None
+            return number
+        return 0 if self.number is None else self.number + 1
+
+    def _restart(self) -> None:
+        self.number, self._last_ms, self._pending = None, None, False
+
+    def grab(self) -> bool:
+        if self._pending:
+            self._pending = False
+            return True
+        while True:
+            if not self._capture.grab():
+                return False
+            number = self._numbered(float(self._capture.get(cv2.CAP_PROP_POS_MSEC)))
+            if number is not None:
+                self.number = number
+                return True
+
+    def read(self):
+        if not self.grab():
+            return False, None
+        return self._capture.retrieve()
+
+    def seek(self, number: int) -> bool:
+        """Grab the frame at ``number`` / fps seconds; the next grab() returns it."""
+        number = max(0, int(number))
+        half = 500.0 / self.fps
+        target_ms = number * 1000.0 / self.fps
+        self._restart()
+        self._capture.set(cv2.CAP_PROP_POS_FRAMES, number)
+        if not self._capture.grab():
+            return False
+        landed = float(self._capture.get(cv2.CAP_PROP_POS_MSEC))
+        if not math.isfinite(landed) or landed <= 0.0 and number > 0:
+            # No timestamps to go by: trust the seek, as before.
+            self.number, self._pending = number, True
+            return True
+        if abs(landed - target_ms) > half:
+            # Back off until the decoder is before the target, then walk.
+            back = 1000.0
+            while True:
+                start = max(0.0, target_ms - back)
+                self._capture.set(cv2.CAP_PROP_POS_MSEC, start)
+                if not self._capture.grab():
+                    return False
+                landed = float(self._capture.get(cv2.CAP_PROP_POS_MSEC))
+                if landed <= target_ms + half or start == 0.0:
+                    break
+                back *= 2.0
+            if landed > target_ms + half:
+                self._capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                if not self._capture.grab():
+                    return False
+                landed = float(self._capture.get(cv2.CAP_PROP_POS_MSEC))
+            while landed < target_ms - half:
+                if not self._capture.grab():
+                    return False
+                landed = float(self._capture.get(cv2.CAP_PROP_POS_MSEC))
+        self._last_ms = landed
+        self.number = max(number, int(round(landed / 1000.0 * self.fps)))
+        self._pending = True
+        return True
+
+    def __getattr__(self, name):
+        return getattr(self._capture, name)
+
+
+def sampled_frames(reader: FrameReader, start: int, end: int, stride: int, also: Iterable[int] = ()):
+    """Seek ``reader`` to ``start`` and yield the numbers of the frames to keep, before ``end``.
+
+    Every ``stride``-th number from ``start``, and each number in ``also``.
+    A number a variable-rate file skips is kept by the next frame after it, so
+    a sample is never silently lost. Retrieve each yielded frame before asking
+    for the next. On a constant-rate file this is exactly every stride-th frame.
+    """
+    stride = max(1, int(stride))
+    extra = sorted(int(n) for n in also)
+    if not reader.seek(start):
+        return
+    next_grid = int(start)
+    while reader.grab():
+        number = reader.number
+        if number >= end:
+            return
+        keep = False
+        if number >= next_grid:
+            keep = True
+            while next_grid <= number:
+                next_grid += stride
+        while extra and extra[0] <= number:
+            keep = True
+            extra.pop(0)
+        if keep:
+            yield number
+
+
 class SourceTimestampClock:
     """Use decoded presentation times, anchoring missing timestamps locally."""
 
@@ -392,8 +524,8 @@ def read_frame(path: str | Path, frame_index: int):
         raise RuntimeError(f"Could not open video: {path}")
     target = max(0, int(frame_index))
     try:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, target)
-        ok, frame = cap.read()
+        reader = FrameReader(cap, cap.get(cv2.CAP_PROP_FPS))
+        ok, frame = reader.read() if reader.seek(target) else (False, None)
         if ok and frame is not None:
             return frame
 

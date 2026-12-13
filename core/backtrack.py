@@ -48,7 +48,7 @@ from core.config import SETTINGS
 from core.identity import box_iou
 from core.reid import pool as reid_pool
 from core.reid import similarity as reid_similarity
-from core.video import open_capture
+from core.video import FrameReader, open_capture
 
 LOGGER = logging.getLogger("warrioriq.backtrack")
 
@@ -257,27 +257,38 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
     picture rather than its JPEG copy.
     """
     wanted = sorted(set(frames_wanted))
-    first, last = wanted[0], wanted[-1]
-    wanted_set = set(wanted)
+    first = wanted[0]
     stored: dict[int, Path] = {}
     cuts: set[int] = set()
     capture = open_capture(video_path)
     try:
         if not capture.isOpened():
             return stored, cuts
-        capture.set(cv2.CAP_PROP_POS_FRAMES, first)
-        index = first
+        # Numbered by timestamp (core/video.py FrameReader), so the seed is the
+        # very picture the boxes were drawn on and each sample's number names
+        # the picture the forward pass will read under it. A number a
+        # variable-rate file skips is filled by the next frame after it.
+        reader = FrameReader(capture, capture.get(cv2.CAP_PROP_FPS))
+        if not reader.seek(first):
+            return stored, cuts
+        pending = list(wanted)
         previous_signature = None
         timing = timing if timing is not None else {}
-        while index <= last:
+        while pending:
             decoding_started = time.perf_counter()
-            if not capture.grab():
+            if not reader.grab():
                 break
-            if index in wanted_set:
-                ok, frame = capture.retrieve()
+            keys = []
+            while pending and pending[0] <= reader.number:
+                keys.append(pending.pop(0))
+            if not keys:
                 timing["decoding"] = timing.get("decoding", 0.0) + time.perf_counter() - decoding_started
-                if not ok or frame is None:
-                    break
+                continue
+            ok, frame = reader.retrieve()
+            timing["decoding"] = timing.get("decoding", 0.0) + time.perf_counter() - decoding_started
+            if not ok or frame is None:
+                break
+            for index in keys:
                 path = workdir / f"{index:08d}.jpg"
                 if on_frame is not None:
                     on_frame(index, frame)
@@ -285,17 +296,14 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
                 if cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 92]):
                     stored[index] = path
                 timing["saving_frames"] = timing.get("saving_frames", 0.0) + time.perf_counter() - saving_started
-                signature = _shot_signature(frame)
-                if previous_signature is not None and cv2.compareHist(
-                        previous_signature, signature, cv2.HISTCMP_CORREL) < CUT_CORRELATION:
-                    # This sample starts a new shot relative to the one before.
-                    cuts.add(index)
-                previous_signature = signature
-                if not should_continue():
-                    break
-            else:
-                timing["decoding"] = timing.get("decoding", 0.0) + time.perf_counter() - decoding_started
-            index += 1
+            signature = _shot_signature(frame)
+            if previous_signature is not None and cv2.compareHist(
+                    previous_signature, signature, cv2.HISTCMP_CORREL) < CUT_CORRELATION:
+                # This sample starts a new shot relative to the one before.
+                cuts.add(keys[0])
+            previous_signature = signature
+            if not should_continue():
+                break
     finally:
         capture.release()
     return stored, cuts

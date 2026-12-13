@@ -84,6 +84,12 @@ def test_stopping_early_does_not_hang_or_leak_the_thread(video):
 
 def test_a_decoding_error_reaches_the_sweep():
     class Broken:
+        def get(self, prop):
+            return 30.0
+
+        def set(self, prop, value):
+            return True
+
         def grab(self):
             raise RuntimeError("disk gone")
 
