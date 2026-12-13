@@ -28,8 +28,8 @@ def test_medians_per_stage_longest_first(tmp_path):
     assert result["runs"] == 3
     assert result["median_ratio"] == 1.5 and result["median_analysis_seconds"] == 90.0
     assert result["stages"][0]["key"] == "frame_pass" and result["stages"][0]["seconds"] == 70.0
-    assert result["frame_steps_ms"][0] == {"key": "pose_model", "value": 70.0}
-    assert result["backtrack_steps_s"] == [{"key": "pose", "value": 10.0}]
+    assert result["frame_steps_ms"][0]["key"] == "pose_model" and result["frame_steps_ms"][0]["value"] == 70.0
+    assert [(r["key"], r["value"]) for r in result["backtrack_steps_s"]] == [("pose", 10.0)]
     assert result["models"] == [{"name": "yolo26m-pose.pt", "runs": 3, "engine": False}]
     assert result["median_imgsz"] == 640
     assert result["joint_device"] == "CPU"            # shown on /admin as a problem (2026-12-05)
@@ -37,3 +37,30 @@ def test_medians_per_stage_longest_first(tmp_path):
 
 def test_no_reports(tmp_path):
     assert analysis_speed.summary(tmp_path) == {"runs": 0, "stages": []}
+
+
+def test_backward_pass_read_where_the_analyser_files_it(tmp_path):
+    """The hand-off lives under tracking.identity_seed.backtrack (core/analyzer.py);
+    reading tracking.backtrack left the admin table empty on every real report."""
+    folder = tmp_path / "real"
+    folder.mkdir()
+    stages = {key: 1.0 for key in analysis_speed.STAGE_LABELS}
+    (folder / "report.json").write_text(json.dumps({
+        "performance": {"stage_seconds": stages, "segment_duration_seconds": 60.0, "analysis_seconds": 90.0},
+        "tracking": {"identity_seed": {"backtrack": {"time_split": {"pose_model": 12.0, "decoding": 3.0}}}}}))
+    result = analysis_speed.summary(tmp_path)
+    assert [row["key"] for row in result["backtrack_steps_s"]] == ["pose_model", "decoding"]
+
+
+def test_newest_fight_shown_beside_the_medians(tmp_path):
+    import os
+    _write(tmp_path, "old1", 120.0, 60.0, 100.0)
+    _write(tmp_path, "old2", 120.0, 60.0, 100.0)
+    _write(tmp_path, "new", 60.0, 60.0, 40.0)
+    os.utime(tmp_path / "old1" / "report.json", (1, 1))
+    os.utime(tmp_path / "old2" / "report.json", (2, 2))
+    result = analysis_speed.summary(tmp_path)
+    assert result["newest"] == {"analysis_seconds": 60.0, "video_seconds": 60.0, "ratio": 1.0}
+    frame_pass = next(row for row in result["stages"] if row["key"] == "frame_pass")
+    assert frame_pass["seconds"] == 100.0 and frame_pass["newest"] == 40.0
+    assert result["frame_steps_ms"][0] == {"key": "pose_model", "value": 100.0, "newest": 40.0}

@@ -33,6 +33,22 @@ def _report_files(outputs: Path) -> list[Path]:
     return files
 
 
+def _backtrack_split(report: dict) -> dict:
+    """Where the backward identity pass spent its time.
+
+    The analyser files the hand-off under tracking.identity_seed.backtrack and
+    video.analysed_span.backtrack (core/analyzer.py); this used to read
+    tracking.backtrack, which no report has, so the admin table never showed.
+    """
+    tracking = report.get("tracking") or {}
+    for handoff in ((tracking.get("identity_seed") or {}).get("backtrack"),
+                    (((report.get("video") or {}).get("analysed_span") or {}).get("backtrack")),
+                    tracking.get("backtrack")):
+        if isinstance(handoff, dict) and isinstance(handoff.get("time_split"), dict):
+            return handoff["time_split"]
+    return {}
+
+
 def summary(outputs: Path, limit: int = 20) -> dict:
     """Median seconds per stage over the newest ``limit`` analysed reports."""
     runs = []
@@ -56,7 +72,7 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         report_tracking = report.get("tracking") or {}
         runs.append({"stages": stages, "video": video, "total": total, "compute": performance.get("gpu"),
                      "per_frame": performance.get("frame_pass_breakdown_per_frame") or {},
-                     "backtrack": ((report_tracking.get("backtrack") or {}).get("time_split") or {}),
+                     "backtrack": _backtrack_split(report),
                      # Which pose model ran (a TensorRT .engine or the .pt
                      # checkpoint) and at what size: the frame pass's main cost.
                      "model": re.split(r"[\\/]", str(performance.get("pose_model") or ""))[-1],
@@ -70,7 +86,10 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         values = [float(run["stages"].get(key) or 0.0) for run in runs]
         seconds = statistics.median(values)
         rows.append({"key": key, "label": label, "seconds": round(seconds, 1),
-                     "share": round(100 * seconds / total) if total else 0})
+                     "share": round(100 * seconds / total) if total else 0,
+                     # The newest fight alone, so a change shows after one run
+                     # rather than once it is the median of twenty.
+                     "newest": round(float(runs[0]["stages"].get(key) or 0.0), 1)})
 
     def medians(field: str, scale: float) -> list[dict]:
         keys = sorted({key for run in runs for key in (run[field] or {})})
@@ -79,7 +98,9 @@ def summary(outputs: Path, limit: int = 20) -> dict:
             values = [float(run[field][key]) for run in runs
                       if isinstance((run[field] or {}).get(key), (int, float))]
             if values:
-                rows.append({"key": key, "value": round(statistics.median(values) * scale, 1)})
+                latest = (runs[0][field] or {}).get(key)
+                rows.append({"key": key, "value": round(statistics.median(values) * scale, 1),
+                             "newest": round(float(latest) * scale, 1) if isinstance(latest, (int, float)) else None})
         return sorted(rows, key=lambda row: row["value"], reverse=True)
 
     return {
@@ -101,5 +122,7 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         "median_video_seconds": round(statistics.median(run["video"] for run in runs), 1),
         "median_analysis_seconds": round(total, 1),
         "median_ratio": round(statistics.median(run["total"] / run["video"] for run in runs), 2),
+        "newest": {"analysis_seconds": round(runs[0]["total"], 1), "video_seconds": round(runs[0]["video"], 1),
+                   "ratio": round(runs[0]["total"] / runs[0]["video"], 2)},
         "stages": sorted(rows, key=lambda row: row["seconds"], reverse=True),
     }
