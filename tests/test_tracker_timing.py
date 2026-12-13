@@ -95,10 +95,12 @@ def test_the_fast_camera_motion_switch(monkeypatch):
         object.__setattr__(pose_tracker.SETTINGS, "gmc_downscale", None)
 
 
-def test_both_speed_switches_are_off_by_default():
+def test_speed_switches_default_to_what_the_pc_measured():
+    """Batched joints passed the PC's who-is-who test (2026-12-05) and is on;
+    the fast camera-motion switch has no valid result yet and stays off."""
     from core.config import Settings
     settings = Settings()
-    assert settings.fast_camera_motion is False and settings.batch_joints is False
+    assert settings.fast_camera_motion is False and settings.batch_joints is True
 
 
 def test_a_new_camera_motion_size_still_measures_camera_motion(monkeypatch):

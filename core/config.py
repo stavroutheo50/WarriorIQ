@@ -1110,9 +1110,11 @@ class Settings:
     rtm_pose_enabled: bool = env_bool("WARRIORIQ_RTM_POSE", True)
     rtm_pose_device: str = os.getenv("WARRIORIQ_RTM_POSE_DEVICE", "cuda").strip()
     # Both fighters' joints in one model call instead of one call each
-    # (core/rtm_pose.py). The same model, the same crops; off until
-    # run-speed-test.bat has measured it on the analysis PC (2026-12-05).
-    batch_joints: bool = env_bool("WARRIORIQ_BATCH_JOINTS", False)
+    # (core/rtm_pose.py). The same model, the same crops. On since
+    # run-speed-test.bat measured it on the analysis PC (2026-12-05): who is
+    # who identical on and off (251 of 268 labelled checks both times), 900 s
+    # instead of 919 s over the 9 clips. WARRIORIQ_BATCH_JOINTS=0 turns it off.
+    batch_joints: bool = env_bool("WARRIORIQ_BATCH_JOINTS", True)
     rtm_pose_model: str = os.getenv(
         "WARRIORIQ_RTM_POSE_MODEL",
         "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
