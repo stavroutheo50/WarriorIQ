@@ -37,6 +37,7 @@ import logging
 import shutil
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
@@ -70,6 +71,11 @@ SWAP_MARGIN = 0.08
 # Boxes overlapping more than this are in a clinch. A hand-off is never made on
 # such a frame, because seeding there is exactly where a swap starts.
 CLINCH_IOU = 0.30
+# Samples saved as JPEG at once. Saving was 9.1 s of the backward pass on the
+# analysis PC, one frame at a time (admin speed table, 2026-12-13); OpenCV
+# releases the interpreter while it encodes, so a few run side by side and
+# each file is the same bytes as before.
+SAVE_WORKERS = 4
 # How far before the seed is worth following at all. Less than this and the
 # analysis simply starts at the seed, as it did before.
 MIN_BACKTRACK_SECONDS = 0.5
@@ -261,6 +267,8 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
     stored: dict[int, Path] = {}
     cuts: set[int] = set()
     capture = open_capture(video_path)
+    saver = ThreadPoolExecutor(max_workers=SAVE_WORKERS, thread_name_prefix="backtrack-save")
+    saving: list[tuple[int, Path, object]] = []
     try:
         if not capture.isOpened():
             return stored, cuts
@@ -288,13 +296,16 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
             timing["decoding"] = timing.get("decoding", 0.0) + time.perf_counter() - decoding_started
             if not ok or frame is None:
                 break
+            # One copy per decoded frame, shared by every key it satisfies: the
+            # decoder may reuse its buffer before the save has finished.
+            kept = frame.copy()
             for index in keys:
                 path = workdir / f"{index:08d}.jpg"
                 if on_frame is not None:
                     on_frame(index, frame)
                 saving_started = time.perf_counter()
-                if cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 92]):
-                    stored[index] = path
+                saving.append((index, path, saver.submit(
+                    cv2.imwrite, str(path), kept, [cv2.IMWRITE_JPEG_QUALITY, 92])))
                 timing["saving_frames"] = timing.get("saving_frames", 0.0) + time.perf_counter() - saving_started
             signature = _shot_signature(frame)
             if previous_signature is not None and cv2.compareHist(
@@ -306,6 +317,18 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
                 break
     finally:
         capture.release()
+        # Every save finishes before a sample is reported stored; one that
+        # failed is left out, exactly as when they were written in turn.
+        saving_started = time.perf_counter()
+        for index, path, future in saving:
+            try:
+                if future.result():
+                    stored[index] = path
+            except Exception:                                       # noqa: BLE001
+                pass
+        saver.shutdown(wait=True)
+        if timing is not None:
+            timing["saving_frames"] = timing.get("saving_frames", 0.0) + time.perf_counter() - saving_started
     return stored, cuts
 
 
