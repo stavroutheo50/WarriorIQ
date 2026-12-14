@@ -414,11 +414,12 @@ FAST_GMC_DOWNSCALE = 4
 # 5060 (2026-12-14, tools/profile_pose_call.py) 1.2 ms a frame at 480x220,
 # 16.6 ms at 1920x1080 and 56.6 ms at 3840x2160, all at downscale 2. Up to a
 # working image of GMC_MAX_WORKING_SIDE on the long side (1440p at downscale
-# 2) nothing changes; above it the frame is shrunk to the size a full-HD
-# video already uses (GMC_BIG_VIDEO_SIDE), so a 4K fight is estimated on the
-# same 960-pixel picture as a 1080p one instead of one four times larger.
+# 2) nothing changes; above it the frame is shrunk to at most that size, so a
+# 4K fight is estimated on a 1280x720 picture (downscale 3) instead of 1920x1080.
+# Not further: on a 4K clip, a 960x540 picture (downscale 4) let the referee
+# take fighter B's place for 1.7 s, while downscale 3 tracked both fighters as
+# downscale 2 did on every frame (IoU >= 0.9).
 GMC_MAX_WORKING_SIDE = 1280
-GMC_BIG_VIDEO_SIDE = 960
 
 
 def gmc_downscale_for(frame_shape, base: int) -> int:
@@ -427,7 +428,7 @@ def gmc_downscale_for(frame_shape, base: int) -> int:
     base = max(1, int(base))
     if long_side / base <= GMC_MAX_WORKING_SIDE:
         return base
-    return max(base, math.ceil(long_side / GMC_BIG_VIDEO_SIDE))
+    return max(base, math.ceil(long_side / GMC_MAX_WORKING_SIDE))
 
 
 def _own_engine_besides(rejected: str | Path) -> Path | None:

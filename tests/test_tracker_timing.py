@@ -131,15 +131,17 @@ def test_a_new_camera_motion_size_still_measures_camera_motion(monkeypatch):
 
 def test_camera_motion_downscale_follows_the_frame_size():
     """2026-12-14, RTX 5060: camera motion 16.6 ms a frame at 1080p, 56.6 ms at 4K.
-    Up to 1440p nothing changes; above it the working picture is full-HD sized."""
+    Up to 1440p nothing changes; above it the working picture is at most 1280 wide
+    (4K: downscale 3; 4 let the referee take fighter B's place on a 4K clip)."""
     pick = pose_tracker.gmc_downscale_for
     for shape in [(220, 480, 3), (720, 1280, 3), (1080, 1920, 3), (1920, 1080, 3), (1440, 2560, 3)]:
         assert pick(shape, 2) == 2, shape                         # unchanged
-    assert pick((2160, 3840, 3), 2) == 4                          # 4K: 960x540, as 1080p uses
-    assert pick((3840, 2160, 3), 2) == 4                          # portrait 4K
+    assert pick((2160, 3840, 3), 2) == 3                          # 4K: 1280x720
+    assert pick((3840, 2160, 3), 2) == 3                          # portrait 4K
     assert pick((1512, 2688, 3), 2) == 3                          # 2.7K
+    assert pick((4320, 7680, 3), 2) == 6                          # 8K: 1280x720
     assert pick((2160, 3840, 3), 4) == 4                          # the fast switch already covers it
-    assert pick((2160, 3840, 3), 1) == 4
+    assert pick((2160, 3840, 3), 1) == 3
     assert pick((1080, 1920, 3), 4) == 4                          # a set downscale is never lowered
 
 
@@ -162,7 +164,7 @@ def test_a_4k_video_is_estimated_on_the_smaller_picture_and_still_finds_the_move
     owner.model.predictor.trackers[0].gmc = gmc
     owner._instrument_tracker()
     gmc.apply(frame(0))
-    assert gmc.downscale == 4
+    assert gmc.downscale == 3
     warp = gmc.apply(frame(32))
     assert abs(warp[0, 2] + 32) < 6                               # the 32-pixel move, in full-size pixels
     # A 1080p video afterwards goes back to Ultralytics' own 2.
