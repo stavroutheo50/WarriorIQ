@@ -1,5 +1,5 @@
 @echo off
-REM See where the pose call's time goes, at the video's own size, full HD and 4K (about 3 minutes).
+REM See where the pose call's time goes: own size, full HD, 4K, and with the joint model (about 4 minutes).
 REM It times the pose tracker on the first ~20 seconds of a fight video.
 REM Drag any fight video onto this .bat; it is also tested enlarged to full HD and 4K.
 REM Nothing is analysed or changed. Run it while no fight is being analysed.
