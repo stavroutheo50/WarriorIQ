@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import math
 import time
 
 import logging
@@ -409,6 +410,25 @@ POSE_TASK = "pose"
 # BoT-SORT's camera-motion estimate at a quarter of each side, when
 # SETTINGS.fast_camera_motion is on (Ultralytics' own default is 2).
 FAST_GMC_DOWNSCALE = 4
+# The camera-motion estimate's cost grows with the frame: on the owner's RTX
+# 5060 (2026-12-14, tools/profile_pose_call.py) 1.2 ms a frame at 480x220,
+# 16.6 ms at 1920x1080 and 56.6 ms at 3840x2160, all at downscale 2. Up to a
+# working image of GMC_MAX_WORKING_SIDE on the long side (1440p at downscale
+# 2) nothing changes; above it the frame is shrunk to at most that size, so a
+# 4K fight is estimated on a 1280x720 picture (downscale 3) instead of 1920x1080.
+# Not further: on a 4K clip, a 960x540 picture (downscale 4) let the referee
+# take fighter B's place for 1.7 s, while downscale 3 tracked both fighters as
+# downscale 2 did on every frame (IoU >= 0.9).
+GMC_MAX_WORKING_SIDE = 1280
+
+
+def gmc_downscale_for(frame_shape, base: int) -> int:
+    """The camera-motion downscale for a frame of this size (see GMC_MAX_WORKING_SIDE)."""
+    long_side = max(int(frame_shape[0]), int(frame_shape[1]))
+    base = max(1, int(base))
+    if long_side / base <= GMC_MAX_WORKING_SIDE:
+        return base
+    return max(base, math.ceil(long_side / GMC_MAX_WORKING_SIDE))
 
 
 def _own_engine_besides(rejected: str | Path) -> Path | None:
@@ -734,24 +754,35 @@ class PoseTracker:
         self.timing.setdefault("camera_motion", 0.0)
         gmc = getattr(tracker, "gmc", None)
         if gmc is not None:
-            wanted = gmc.downscale
+            base = gmc.downscale
             if SETTINGS.gmc_downscale:
-                wanted = max(1, int(SETTINGS.gmc_downscale))
+                base = max(1, int(SETTINGS.gmc_downscale))
             elif SETTINGS.fast_camera_motion:
-                wanted = FAST_GMC_DOWNSCALE
-            if wanted != gmc.downscale:
-                gmc.downscale = wanted
-                # The tracker has already kept the first frame at the old
-                # size; without a reset every later frame is a different
-                # size, optical flow fails on each one and BoT-SORT quietly
-                # runs with no camera-motion correction at all (2026-12-06
-                # speed test: thousands of "GMC failed" warnings).
+                base = FAST_GMC_DOWNSCALE
+
+            def use(downscale: int) -> None:
+                if downscale == gmc.downscale:
+                    return
+                gmc.downscale = downscale
+                # The tracker has already kept a frame at the old size;
+                # without a reset every later frame is a different size,
+                # optical flow fails on each one and BoT-SORT quietly runs
+                # with no camera-motion correction at all (2026-12-06 speed
+                # test: thousands of "GMC failed" warnings).
                 reset = getattr(gmc, "reset_params", None)
                 if callable(reset):
                     reset()
+
+            use(base)
             apply = gmc.apply
 
             def timed_apply(*args, **kwargs):
+                raw_frame = args[0] if args else kwargs.get("raw_frame")
+                shape = getattr(raw_frame, "shape", None)
+                if shape is not None and len(shape) >= 2:
+                    # Only differs from `base` for videos above 1440p, and
+                    # then from the first frame on (see GMC_MAX_WORKING_SIDE).
+                    use(gmc_downscale_for(shape, base))
                 started = time.perf_counter()
                 try:
                     return apply(*args, **kwargs)
