@@ -77,7 +77,8 @@ def summary(outputs: Path, limit: int = 20) -> dict:
                      # checkpoint) and at what size: the frame pass's main cost.
                      "model": re.split(r"[\\/]", str(performance.get("pose_model") or ""))[-1],
                      "imgsz": performance.get("final_imgsz"),
-                     "joint_providers": performance.get("joint_model_providers")})
+                     "joint_providers": performance.get("joint_model_providers"),
+                     "search": performance.get("missing_fighter_search_split")})
     if not runs:
         return {"runs": 0, "stages": []}
     total = statistics.median(run["total"] for run in runs)
@@ -117,6 +118,8 @@ def summary(outputs: Path, limit: int = 20) -> dict:
                          if any(isinstance(run["imgsz"], (int, float)) for run in runs) else None),
         "runs": len(runs),
         # Where the joint model ran on the newest run that says (2026-12-05).
+        # Inside the missing-fighter search, the newest fight that says (2026-12-14).
+        "search_split": next((run["search"] for run in runs if isinstance(run["search"], dict)), None),
         "joint_device": next((("GPU" if "CUDAExecutionProvider" in run["joint_providers"] else "CPU")
                               for run in runs if run["joint_providers"]), None),
         "median_video_seconds": round(statistics.median(run["video"] for run in runs), 1),

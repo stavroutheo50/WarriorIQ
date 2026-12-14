@@ -774,6 +774,18 @@ def _frame_breakdown(steps: dict[str, float], total: float, frames: int) -> dict
     return named
 
 
+def _search_split(stats: dict | None, search_seconds: float, frames: int) -> dict | None:
+    """The missing-fighter search per analysed frame: crops run, model time, the rest."""
+    if not frames or not stats:
+        return None
+    crops = int(stats.get("crops") or 0)
+    model = float(stats.get("model_seconds") or 0.0)
+    return {"crops_per_frame": round(crops / frames, 3),
+            "model_ms_per_crop": round(1000 * model / crops, 2) if crops else None,
+            "model_ms_per_frame": round(1000 * model / frames, 2),
+            "rest_ms_per_frame": round(1000 * max(0.0, search_seconds - model) / frames, 2)}
+
+
 class SeedCheckFailed(RuntimeError):
     """The forward pass reached the selection frame with A and B not where the
     person drew them, so the identities carried back before it are wrong."""
@@ -1463,6 +1475,7 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                            "tracker_association": 0.0, "camera_motion": 0.0}
     pose_tracker._tracked_before = 0.0
     pose_tracker.prepared_seconds_used = 0.0
+    pose_tracker.search_stats = {"crops": 0, "model_seconds": 0.0}
     # The last three were "other" until 2026-10-13: on an RTX 5060 "other" was
     # 0.027-0.049 s of a 0.093 s frame, against 0.004 s on a CPU worker, and
     # nothing said which part of the loop it was.
@@ -2340,6 +2353,9 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
         # The frame pass split by step, in seconds per analysed frame.
         "frame_pass_breakdown_per_frame": _frame_breakdown(
             {**pose_tracker.timing, **step_seconds}, frame_pass_seconds, analyzed_frames),
+        # Inside "missing_fighter_search": crops per frame and the model's share.
+        "missing_fighter_search_split": _search_split(
+            pose_tracker.search_stats, step_seconds.get("missing_fighter_search", 0.0), analyzed_frames),
         "final_imgsz": quality.imgsz,
         "quality_mode": quality.mode,
         "pose_model": pose_tracker.model_path,
