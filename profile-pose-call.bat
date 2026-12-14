@@ -1,9 +1,9 @@
 @echo off
-REM Double-click to see where the pose call's time goes (about 2 minutes on the GPU).
+REM See where the pose call's time goes, at the video's own size, full HD and 4K (about 3 minutes).
 REM It times the pose tracker on the first ~20 seconds of a fight video.
-REM Drag the video file onto this .bat (use an original phone video of a fight).
+REM Drag any fight video onto this .bat; it is also tested enlarged to full HD and 4K.
 REM Nothing is analysed or changed. Run it while no fight is being analysed.
-REM Result: logs\pose-call-profile.txt - send that file.
+REM Result: the table in the window (send a screenshot) and logs\pose-call-profile.txt.
 cd /d "%~dp0"
 if exist ".venv\Scripts\python.exe" (set "PY=.venv\Scripts\python.exe") else (set "PY=python")
 "%PY%" tools\profile_pose_call.py %1
