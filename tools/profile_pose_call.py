@@ -15,6 +15,10 @@ plus the functions that took the time:
     python tools/profile_pose_call.py fight.mp4          a chosen video
     python tools/profile_pose_call.py fight.mp4 --frames 600
 
+The last two columns run the joint model after each pose call, as the
+analysis does: once as production runs ONNX Runtime (idle threads spinning),
+once with spinning off.
+
 Results: logs/pose-call-profile.txt. Nothing is analysed or saved anywhere
 else, and no report changes. It only measures.
 """
@@ -61,6 +65,45 @@ def video_frames(path: Path):
         capture.release()
 
 
+def joint_refiner(spinning: bool):
+    """The worker's joint model (core/rtm_pose.py), with ONNX Runtime's idle
+    threads spinning (its default, and production's) or sleeping.
+
+    A spinning thread pool keeps CPU cores busy for a while after every call,
+    which can slow every other CPU step of the frame. Rebuilding the session
+    with spinning off changes when threads wait, never what the model computes.
+    Returns None where the joint model is not available.
+    """
+    from core import rtm_pose
+
+    refiner = rtm_pose._get()
+    if refiner is None or getattr(refiner, "model", None) is None:
+        return None
+    import onnxruntime as ort
+    from rtmlib.tools.file import download_checkpoint
+
+    from core.config import SETTINGS
+
+    path = SETTINGS.rtm_pose_model
+    if not os.path.exists(path):
+        path = download_checkpoint(path)
+    options = ort.SessionOptions()
+    if not spinning:
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+    providers = refiner.model.session.get_providers()
+    refiner.model.session = ort.InferenceSession(path, sess_options=options, providers=providers)
+    return rtm_pose.refine
+
+
+def two_biggest(people):
+    """The two largest people, as the analysis refines the two fighters."""
+    def area(person):
+        x1, y1, x2, y2 = (float(v) for v in person.box[:4])
+        return (x2 - x1) * (y2 - y1)
+    return sorted((p for p in people if p.box is not None), key=area, reverse=True)[:2]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("video", nargs="?", help="video to read (default: newest in the uploads folder)")
@@ -87,9 +130,16 @@ def main(argv: list[str] | None = None) -> int:
     # The video as it is, then the same frames enlarged to full HD and 4K: the
     # first PC run used a 480x220 clip, and real fights are far bigger. The
     # resize is outside the timed call.
-    runs = [("as filmed", None)] + [(label, dims) for label, dims in SIZES]
+    runs = [("as filmed", None, None)] + [(label, dims, None) for label, dims in SIZES]
+    # Then as filmed again with the joint model after every pose call, as the
+    # analysis does: first as production runs it, then with spinning off.
+    runs += [("+joints", None, True), ("+joints nospin", None, False)]
     results = []
-    for label, dims in runs:
+    for label, dims, spinning in runs:
+        refine = joint_refiner(spinning) if spinning is not None else None
+        if spinning is not None and refine is None:
+            print(f"{label}: the joint model is not available here, skipped")
+            continue
         tracker.reset_tracking()
         profiler = cProfile.Profile()
         timed, wall, shape = 0, 0.0, None
@@ -103,11 +153,18 @@ def main(argv: list[str] | None = None) -> int:
                 tracker.timing = {key: 0.0 for key in tracker.timing}   # the keys the tracker adds to with +=
                 tracker._tracked_before = 0.0   # as core/analyzer.py does when it resets the timing
             if index < WARMUP_FRAMES:
-                tracker.track(frame, imgsz=size)
+                people = tracker.track(frame, imgsz=size)
+                if refine is not None:
+                    refine(frame, two_biggest(people))
                 continue
             started = time.perf_counter()
             profiler.enable()
-            tracker.track(frame, imgsz=size)
+            people = tracker.track(frame, imgsz=size)
+            if refine is not None:
+                joints_started = time.perf_counter()
+                refine(frame, two_biggest(people))
+                tracker.timing["joint_refinement"] = (tracker.timing.get("joint_refinement", 0.0)
+                                                      + time.perf_counter() - joints_started)
             profiler.disable()
             wall += time.perf_counter() - started
             timed += 1
@@ -116,19 +173,19 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         results.append((label, shape, timed, wall, dict(tracker.timing), profiler))
 
-    keys = sorted(results[0][4], key=lambda key: -results[-1][4].get(key, 0.0))
-    header = f"  {'ms per frame':<24}" + "".join(f"{label:>14}" for label, *_ in results)
+    keys = sorted({key for result in results for key in result[4]}, key=lambda key: -results[-1][4].get(key, 0.0))
+    header = f"  {'ms per frame':<24}" + "".join(f"{label:>16}" for label, *_ in results)
     lines = [
         f"video: {video.name}  frames timed per size: {results[0][2]}  pose image size: {size}",
         f"device: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}"
         f"  model: {getattr(tracker, 'model_path', '?')}",
         "",
         header,
-        f"  {'frame size':<24}" + "".join(f"{f'{shape[1]}x{shape[0]}':>14}" for _, shape, *_ in results),
-        f"  {'whole call (wall)':<24}" + "".join(f"{1000 * wall / timed:14.2f}" for _, _, timed, wall, *_ in results),
+        f"  {'frame size':<24}" + "".join(f"{f'{shape[1]}x{shape[0]}':>16}" for _, shape, *_ in results),
+        f"  {'whole call (wall)':<24}" + "".join(f"{1000 * wall / timed:16.2f}" for _, _, timed, wall, *_ in results),
     ]
     for key in keys:
-        lines.append(f"  {key:<24}" + "".join(f"{1000 * timing.get(key, 0.0) / timed:14.2f}"
+        lines.append(f"  {key:<24}" + "".join(f"{1000 * timing.get(key, 0.0) / timed:16.2f}"
                                               for _, _, timed, _, timing, _ in results))
     summary = list(lines)
     for label, shape, _, _, _, profiler in results:
