@@ -64,3 +64,42 @@ def test_newest_fight_shown_beside_the_medians(tmp_path):
     frame_pass = next(row for row in result["stages"] if row["key"] == "frame_pass")
     assert frame_pass["seconds"] == 100.0 and frame_pass["newest"] == 40.0
     assert result["frame_steps_ms"][0] == {"key": "pose_model", "value": 100.0, "newest": 40.0}
+
+
+def test_inside_the_missing_fighter_search(tmp_path):
+    """2026-12-14: the search was 18 ms a frame on the RTX 5060; how much is the model?"""
+    from core.analyzer import _search_split
+    split = _search_split({"crops": 50, "model_seconds": 0.5}, 0.8, 100)
+    assert split == {"crops_per_frame": 0.5, "model_ms_per_crop": 10.0,
+                     "model_ms_per_frame": 5.0, "rest_ms_per_frame": 3.0}
+    assert _search_split({"crops": 0, "model_seconds": 0.0}, 0.0, 10)["model_ms_per_crop"] is None
+    assert _search_split(None, 1.0, 10) is None and _search_split({"crops": 1}, 1.0, 0) is None
+    _write(tmp_path, "a", 120.0, 60.0, 100.0)
+    assert analysis_speed.summary(tmp_path)["search_split"] is None
+    report = json.loads((tmp_path / "a" / "report.json").read_text())
+    report["performance"]["missing_fighter_search_split"] = split
+    (tmp_path / "a" / "report.json").write_text(json.dumps(report))
+    assert analysis_speed.summary(tmp_path)["search_split"] == split
+
+
+def test_the_search_counts_its_crops():
+    import numpy as np
+    from types import SimpleNamespace
+
+    from core import pose_tracker as pt
+
+    owner = pt.PoseTracker.__new__(pt.PoseTracker)
+    import threading
+    owner._focus_lock = threading.Lock()
+    owner.device = "cpu"
+    owner.uses_cuda = False
+    empty = SimpleNamespace(boxes=None, keypoints=None)
+    owner._get_focus_model = lambda: SimpleNamespace(predict=lambda *a, **k: [empty])
+    owner.search_stats = {"crops": 0, "model_seconds": 0.0}
+    frame = np.zeros((400, 600, 3), dtype=np.uint8)
+    guidance = {"A": np.array([50, 50, 150, 350], dtype=np.float32),
+                "B": np.array([300, 50, 400, 350], dtype=np.float32)}
+    assert owner.recover_from_guidance(frame, guidance, []) == []
+    assert owner.search_stats["crops"] == 2 and owner.search_stats["model_seconds"] >= 0
+    owner.search_stats = None                                          # not measuring: still works
+    assert owner.recover_from_guidance(frame, guidance, []) == []

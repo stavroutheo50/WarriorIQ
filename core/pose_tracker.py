@@ -715,6 +715,9 @@ class PoseTracker:
         self.prepared_seconds_used = 0.0
 
     _tracked_before = 0.0
+    # Crops and model seconds of the missing-fighter search; the analysis
+    # sets a fresh dict per frame pass (core/analyzer.py).
+    search_stats: dict | None = None
 
     @staticmethod
     def _model_split(result) -> tuple[float, float, float] | None:
@@ -939,6 +942,7 @@ class PoseTracker:
         #
         # This path only runs where SAM sees a fighter YOLO missed, a handful of
         # frames in a round, so looping costs nothing worth protecting.
+        search_started = time.perf_counter()
         with self._focus_lock:
             model = self._get_focus_model()
             results = [
@@ -952,6 +956,12 @@ class PoseTracker:
                 )[0]
                 for request in requests
             ]
+        # How many crops the search runs and what the model costs on them
+        # (2026-12-14: the search was 18 ms a frame on the RTX 5060 and nothing
+        # said how much of it was the model). Measurement only.
+        if self.search_stats is not None:
+            self.search_stats["crops"] += len(requests)
+            self.search_stats["model_seconds"] += time.perf_counter() - search_started
         recovered: list[PersonObservation] = []
         for (name, guide, offset_x, offset_y, crop), result in zip(requests, results, strict=True):
             candidates = self.parse(result, crop)
