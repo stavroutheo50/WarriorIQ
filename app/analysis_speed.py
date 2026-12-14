@@ -78,7 +78,10 @@ def summary(outputs: Path, limit: int = 20) -> dict:
                      "model": re.split(r"[\\/]", str(performance.get("pose_model") or ""))[-1],
                      "imgsz": performance.get("final_imgsz"),
                      "joint_providers": performance.get("joint_model_providers"),
-                     "search": performance.get("missing_fighter_search_split")})
+                     "search": performance.get("missing_fighter_search_split"),
+                     "source_video": performance.get("source_video"),
+                     "sam": performance.get("sam_sweep_breakdown") or {},
+                     "slowdown": performance.get("slowdown")})
     if not runs:
         return {"runs": 0, "stages": []}
     total = statistics.median(run["total"] for run in runs)
@@ -119,6 +122,13 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         "runs": len(runs),
         # Where the joint model ran on the newest run that says (2026-12-05).
         # Inside the missing-fighter search, the newest fight that says (2026-12-14).
+        # The newest fight's video, and how long the frame pass waited for the
+        # SAM2 sweep running beside it (core/sam_recovery.py SweepInBackground).
+        "newest_video": runs[0]["source_video"] if isinstance(runs[0]["source_video"], dict) else None,
+        "newest_sam": ({"in_background": runs[0]["sam"].get("in_background"),
+                        "frame_pass_waited": runs[0]["sam"].get("frame_pass_waited")}
+                       if runs[0]["sam"].get("in_background") is not None else None),
+        "newest_slowdown": runs[0]["slowdown"] if isinstance(runs[0]["slowdown"], dict) else None,
         "search_split": next((run["search"] for run in runs if isinstance(run["search"], dict)), None),
         "joint_device": next((("GPU" if "CUDAExecutionProvider" in run["joint_providers"] else "CPU")
                               for run in runs if run["joint_providers"]), None),

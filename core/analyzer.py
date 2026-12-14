@@ -2340,6 +2340,9 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
         # frame. Loading models and building the report are the rest of
         # analysis_seconds.
         "sam_sweep_seconds": round(sam_sweep_seconds, 2),
+        # The video as decoded (2026-12-14: a 193 s fight spent 60 ms a frame
+        # reading video, and the speed page could not say what video it was).
+        "source_video": {"width": int(info.width), "height": int(info.height), "fps": round(float(info.fps), 2)},
         # Set when the frame pass ran SLOW_FACTOR times slower than its start:
         # what the machine was doing then, and the reason in words.
         "slowdown": slow_watch.summary(),

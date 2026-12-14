@@ -585,6 +585,20 @@ class PoseTracker:
                 LOGGER.error("pose_tracker_reset_failed reason=video_state error_type=%s", type(exc).__name__)
                 raise RuntimeError("The pose tracker could not clear the previous video state") from exc
 
+    def warm_focus(self) -> None:
+        """Load the missing-fighter search's model and run it once, while idle.
+
+        It was loaded inside the first fight that needed it: on the RTX 5060
+        (2026-12-14) the search averaged 298 ms of model time per crop over
+        a fight's few dozen crops, the load included. Same model, same
+        settings as recover_from_guidance; only when it is paid changes.
+        """
+        with self._focus_lock:
+            self._get_focus_model().predict(
+                np.zeros((480, 240, 3), dtype=np.uint8), device=self.device,
+                imgsz=384 if self.uses_cuda else 320, conf=max(0.10, SETTINGS.detection_conf * 0.65),
+                classes=[0], verbose=False)
+
     def _get_focus_model(self):
         if self._focus_model is None:
             # Keep selection/crop geometry away from BoT-SORT's predictor.
