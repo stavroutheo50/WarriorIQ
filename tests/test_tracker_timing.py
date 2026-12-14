@@ -127,3 +127,44 @@ def test_a_new_camera_motion_size_still_measures_camera_motion(monkeypatch):
     gmc.apply(frame(0))
     warp = gmc.apply(frame(8))                        # would raise on a size mismatch
     assert abs(warp[0, 2] + 8) < 2                    # the 8-pixel camera move is found
+
+
+def test_camera_motion_downscale_follows_the_frame_size():
+    """2026-12-14, RTX 5060: camera motion 16.6 ms a frame at 1080p, 56.6 ms at 4K.
+    Up to 1440p nothing changes; above it the working picture is full-HD sized."""
+    pick = pose_tracker.gmc_downscale_for
+    for shape in [(220, 480, 3), (720, 1280, 3), (1080, 1920, 3), (1920, 1080, 3), (1440, 2560, 3)]:
+        assert pick(shape, 2) == 2, shape                         # unchanged
+    assert pick((2160, 3840, 3), 2) == 4                          # 4K: 960x540, as 1080p uses
+    assert pick((3840, 2160, 3), 2) == 4                          # portrait 4K
+    assert pick((1512, 2688, 3), 2) == 3                          # 2.7K
+    assert pick((2160, 3840, 3), 4) == 4                          # the fast switch already covers it
+    assert pick((2160, 3840, 3), 1) == 4
+    assert pick((1080, 1920, 3), 4) == 4                          # a set downscale is never lowered
+
+
+def test_a_4k_video_is_estimated_on_the_smaller_picture_and_still_finds_the_move(monkeypatch):
+    import numpy as np
+    from ultralytics.trackers.utils.gmc import GMC
+
+    rng = np.random.default_rng(1)
+    small = (rng.random((560, 1000)) * 255).astype(np.uint8)
+    # A 4K-sized scene with real texture at the working size.
+    import cv2
+    scene = cv2.resize(small, (4000, 2240), interpolation=cv2.INTER_NEAREST)
+    scene = np.dstack([scene] * 3)
+
+    def frame(shift):
+        return np.ascontiguousarray(scene[40:2200, 40 + shift:3880 + shift])
+
+    gmc = GMC(method="sparseOptFlow", downscale=2)
+    owner = _owner(monkeypatch)
+    owner.model.predictor.trackers[0].gmc = gmc
+    owner._instrument_tracker()
+    gmc.apply(frame(0))
+    assert gmc.downscale == 4
+    warp = gmc.apply(frame(32))
+    assert abs(warp[0, 2] + 32) < 6                               # the 32-pixel move, in full-size pixels
+    # A 1080p video afterwards goes back to Ultralytics' own 2.
+    gmc.apply(np.ascontiguousarray(frame(0)[:1080, :1920]))
+    assert gmc.downscale == 2
