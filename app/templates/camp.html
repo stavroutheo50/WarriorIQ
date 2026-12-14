@@ -94,8 +94,8 @@
   {% if roster %}
   <details class="camp-fighter-panel">
     <summary class="btn secondary tiny">Remove a fighter</summary>
-    <ul class="list-clean roster-list">{% for f in roster %}<li><span>{{ f.name }}</span><form class="roster-remove" method="post" action="/fighters/{{ f.id }}/archive" data-name="{{ f.name }}"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="next" value="/camp#fighters"><button class="text-link" type="submit">Remove</button></form></li>{% endfor %}</ul>
-    <p class="small muted">Removing keeps their fights in your library. Add the same name again to bring them back.</p>
+    <ul class="list-clean roster-list">{% for f in roster %}<li><span>{{ f.name }}</span><form class="roster-remove" method="post" action="/fighters/{{ f.id }}/archive" data-name="{{ f.name }}"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><input type="hidden" name="next" value="/camp#fighters"><button class="btn secondary tiny roster-remove-btn" type="submit">Remove</button></form></li>{% endfor %}</ul>
+    <p class="small muted">Removing a fighter does <b>not</b> delete their fights or videos: they stay in your Fight library. Add the same name again to bring the fighter back with them.</p>
   </details>
   {% endif %}
 </div>
@@ -230,9 +230,9 @@
 
   {#- Each fighter can be taken off the roster (QA, 2026-12-12: there was no
       way to). Archived, not deleted: fights stay, re-adding the name restores. -#}
-  {% if roster %}<ul class="list-clean roster-list">{% for f in roster %}<li><span>{{ f.name }}</span><form class="roster-remove" method="post" action="/fighters/{{ f.id }}/archive" data-name="{{ f.name }}"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button class="text-link" type="submit">Remove from roster</button></form></li>{% endfor %}</ul>
-  <p class="small muted">Removing keeps their fights in your library. Add the same name again to bring them back.</p>
-  <script nonce="{{ request.state.csp_nonce }}">document.querySelectorAll('.roster-remove').forEach(form=>form.addEventListener('submit',event=>{if(!confirm(`Take ${form.dataset.name} off the roster? Their fights stay in your library.`))event.preventDefault()}));</script>{% endif %}
+  {% if roster %}<ul class="list-clean roster-list">{% for f in roster %}<li><span>{{ f.name }}</span><form class="roster-remove" method="post" action="/fighters/{{ f.id }}/archive" data-name="{{ f.name }}"><input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}"><button class="btn secondary tiny roster-remove-btn" type="submit">Remove from roster</button></form></li>{% endfor %}</ul>
+  <p class="small muted">Removing a fighter does <b>not</b> delete their fights or videos: they stay in your Fight library. Add the same name again to bring the fighter back with them.</p>
+  <script nonce="{{ request.state.csp_nonce }}">document.querySelectorAll('.roster-remove').forEach(form=>form.addEventListener('submit',event=>{if(!confirm(`Remove ${form.dataset.name} from your fighters?\n\nTheir fights and videos are NOT deleted. They stay in your Fight library.`))event.preventDefault()}));</script>{% endif %}
 </section>
 {#- Each fight the progress leaves out, with the step that fixes it (C5, QA
     2026-10-11): 13 of 47 were dropped with only a count to say so. -#}

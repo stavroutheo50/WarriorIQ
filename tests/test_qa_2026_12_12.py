@@ -106,6 +106,9 @@ def test_fighters_can_be_added_and_removed_from_the_top_of_fight_camp():
     top = page[page.index('id="fighters"'):page.index('id="squad-tools"')]
     assert "+ Add a fighter" in top and "Remove a fighter" in top
     assert f'action="/fighters/{first["id"]}/archive"' in top
+    # Said plainly (owner, 2026-12-14): removing never deletes fights or videos.
+    assert "does <b>not</b> delete their fights or videos" in top
+    assert "Their fights and videos are NOT deleted." in page
     # A refusal (here the free plan's one fighter) comes back to the top form,
     # not into the squad tools.
     refused = client.post("/coach/fighters", data={"csrf_token": token, "name": "Fighter Two",
