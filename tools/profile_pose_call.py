@@ -42,26 +42,26 @@ def newest_video(folder: Path) -> Path | None:
     return max(videos, key=lambda p: p.stat().st_mtime, default=None)
 
 
-def read_frames(path: Path, count: int) -> list:
+def video_frames(path: Path):
+    """Frames one at a time: 600 4K frames held at once would be ~15 GB."""
     import cv2
 
     capture = cv2.VideoCapture(str(path))
-    frames = []
     try:
-        while len(frames) < count:
+        while True:
             ok, frame = capture.read()
             if not ok:
-                break
-            frames.append(frame)
+                return
+            yield frame
     finally:
         capture.release()
-    return frames
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("video", nargs="?", help="video to read (default: newest in the uploads folder)")
     parser.add_argument("--frames", type=int, default=600, help="frames to time after warm-up (default 600)")
+    parser.add_argument("--imgsz", type=int, default=0, help="pose image size (default: the analysis default)")
     parser.add_argument("--out", default=str(PROJECT_ROOT / "logs" / "pose-call-profile.txt"))
     args = parser.parse_args(argv)
 
@@ -69,11 +69,8 @@ def main(argv: list[str] | None = None) -> int:
 
     video = Path(args.video) if args.video else newest_video(UPLOADS)
     if video is None or not video.is_file():
-        print(f"No video found. Give one: python tools/profile_pose_call.py <video>  (looked in {UPLOADS})")
-        return 2
-    frames = read_frames(video, WARMUP_FRAMES + max(1, args.frames))
-    if len(frames) <= WARMUP_FRAMES:
-        print(f"{video.name}: only {len(frames)} frames could be read.")
+        print("No video found. Drag a fight video onto profile-pose-call.bat, or run:")
+        print("    python tools/profile_pose_call.py <video>")
         return 2
 
     import torch
@@ -82,30 +79,40 @@ def main(argv: list[str] | None = None) -> int:
 
     tracker = get_pose_tracker()
     tracker.reset_tracking()
-    size = int(SETTINGS.default_imgsz)
-    for index, frame in enumerate(frames[:WARMUP_FRAMES]):
-        tracker.track(frame, imgsz=size)
-    tracker.timing = {key: 0.0 for key in tracker.timing}   # the keys the tracker adds to with +=
-    timed = frames[WARMUP_FRAMES:]
-
+    size = int(args.imgsz or SETTINGS.default_imgsz)
     profiler = cProfile.Profile()
-    started = time.perf_counter()
-    profiler.enable()
-    for frame in timed:
+    timed = 0
+    wall = 0.0
+    shape = None
+    for index, frame in enumerate(video_frames(video)):
+        if index >= WARMUP_FRAMES + max(1, args.frames):
+            break
+        shape = frame.shape
+        if index == WARMUP_FRAMES:
+            tracker.timing = {key: 0.0 for key in tracker.timing}   # the keys the tracker adds to with +=
+        if index < WARMUP_FRAMES:
+            tracker.track(frame, imgsz=size)
+            continue
+        started = time.perf_counter()
+        profiler.enable()
         tracker.track(frame, imgsz=size)
-    profiler.disable()
-    wall = time.perf_counter() - started
+        profiler.disable()
+        wall += time.perf_counter() - started
+        timed += 1
+    if not timed:
+        print(f"{video.name}: only {WARMUP_FRAMES} frames or fewer could be read.")
+        return 2
 
     lines = [
-        f"video: {video.name}  frames timed: {len(timed)}  image size: {size}",
+        f"video: {video.name}  {shape[1]}x{shape[0]}  frames timed: {timed}  image size: {size}",
         f"device: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}"
         f"  model: {getattr(tracker, 'model_path', '?')}",
-        f"wall time per frame (with profiler on): {1000 * wall / len(timed):.1f} ms",
+        f"wall time per frame (with profiler on): {1000 * wall / timed:.1f} ms",
         "",
         "Per frame, as the speed page splits it (ms):",
     ]
     for key, seconds in sorted(tracker.timing.items(), key=lambda item: -item[1]):
-        lines.append(f"  {key:<28}{1000 * seconds / len(timed):8.2f}")
+        lines.append(f"  {key:<28}{1000 * seconds / timed:8.2f}")
     for order in ("tottime", "cumulative"):
         buffer = io.StringIO()
         stats = pstats.Stats(profiler, stream=buffer)
