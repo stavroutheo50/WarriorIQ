@@ -195,6 +195,14 @@ def _start_idle_pose_warmup() -> threading.Thread:
         except Exception:  # noqa: BLE001
             LOGGER.exception("Idle pose detector warmup failed; analysis will load it on demand")
         try:
+            from core.analyzer import get_pose_tracker
+
+            started = time.perf_counter()
+            get_pose_tracker().warm_focus()
+            LOGGER.info("focus_model_warmup_complete seconds=%.2f", time.perf_counter() - started)
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("Idle missing-fighter search warmup failed; analysis will load it on demand")
+        try:
             from core.sam_recovery import preload
 
             preload()

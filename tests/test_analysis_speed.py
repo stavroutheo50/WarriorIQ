@@ -103,3 +103,42 @@ def test_the_search_counts_its_crops():
     assert owner.search_stats["crops"] == 2 and owner.search_stats["model_seconds"] >= 0
     owner.search_stats = None                                          # not measuring: still works
     assert owner.recover_from_guidance(frame, guidance, []) == []
+
+
+def test_newest_fight_video_sam_wait_and_slowdown(tmp_path):
+    """2026-12-14: a 193 s fight read video at 60 ms a frame; the page now names the video."""
+    _write(tmp_path, "a", 120.0, 60.0, 100.0)
+    assert analysis_speed.summary(tmp_path)["newest_video"] is None
+    report = json.loads((tmp_path / "a" / "report.json").read_text())
+    report["performance"].update({
+        "source_video": {"width": 3840, "height": 2160, "fps": 59.94},
+        "sam_sweep_breakdown": {"in_background": 80.5, "frame_pass_waited": 12.25},
+        "slowdown": {"at_video_seconds": 7.6, "times_slower": 7.6, "reasons": []}})
+    (tmp_path / "a" / "report.json").write_text(json.dumps(report))
+    result = analysis_speed.summary(tmp_path)
+    assert result["newest_video"] == {"width": 3840, "height": 2160, "fps": 59.94}
+    assert result["newest_sam"] == {"in_background": 80.5, "frame_pass_waited": 12.25}
+    assert result["newest_slowdown"]["times_slower"] == 7.6
+
+
+def test_the_search_model_can_be_warmed_while_idle():
+    import threading
+    from types import SimpleNamespace
+
+    from core import pose_tracker as pt
+
+    calls = []
+    owner = pt.PoseTracker.__new__(pt.PoseTracker)
+    owner._focus_lock = threading.RLock()
+    owner.device = "cpu"
+    owner.uses_cuda = False
+    owner._get_focus_model = lambda: SimpleNamespace(predict=lambda image, **kw: calls.append((image.shape, kw)))
+    owner.warm_focus()
+    assert calls and calls[0][1]["imgsz"] == 320 and calls[0][1]["classes"] == [0]
+
+
+def test_the_idle_worker_warms_the_search_model():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "worker.py").read_text(encoding="utf-8")
+    prepare = source[source.index("def _start_idle_pose_warmup"):source.index("def _keep_machine_awake")]
+    assert "warm_focus()" in prepare
