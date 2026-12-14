@@ -43,6 +43,13 @@
 .add-fighter-row { display: flex; gap: 9px; flex-wrap: wrap; }
 .roster-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--wiq-line); }
 .roster-list form { margin: 0; }
+/* Add / remove a fighter at the top of Fight Camp (owner, 2026-12-14). */
+.camp-fighters { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin: 0 0 14px; }
+.camp-fighter-panel > summary { list-style: none; cursor: pointer; }
+.camp-fighter-panel > summary::-webkit-details-marker { display: none; }
+.camp-fighter-panel[open] { flex: 1 1 100%; order: 1; padding: 12px 14px; border: 1px solid var(--wiq-line); border-radius: 14px; }
+.camp-fighter-panel[open] > summary { margin-bottom: 8px; }
+.camp-fighter-panel .roster-list li:last-child { border-bottom: 0; }
 .add-fighter-row input {
   flex: 1 1 220px;
   border-radius: 3px;

@@ -82,3 +82,52 @@ def test_the_upload_page_warns_about_a_small_video_before_it_is_sent():
     page = BrowserClient(web.app).get("/analyze/kickboxing").text
     assert f"const LOW_RES_EDGE={int(web.SETTINGS.low_resolution_edge)};" in page
     assert "upload the original file from the phone that filmed it" in page
+
+
+def test_fighters_can_be_added_and_removed_from_the_top_of_fight_camp():
+    """Owner, 2026-12-14: add or remove any fighter at the top of Fight Camp."""
+    import uuid
+
+    from core import db
+    from core.auth import register
+    client = BrowserClient(web.app)
+    email = f"top-{uuid.uuid4().hex[:8]}@example.com"
+    register(email, "Strong-Local-Password")
+    client.post("/login", data={"email": email, "password": "Strong-Local-Password", "accept_policies": "true"})
+    profile_id = int(db.get_account_by_email(email)["profile_id"])
+    token = client.cookies.get("warrioriq_csrf")
+    page = client.get("/camp?full=1").text
+    assert "+ Add a fighter" in page[page.index('id="fighters"'):page.index('id="squad-tools"')]
+    added = client.post("/coach/fighters", data={"csrf_token": token, "name": "Fighter One",
+                                                 "next_path": "/camp#fighters"}, follow_redirects=False)
+    assert added.headers["location"] == "/camp#fighters"
+    first = next(f for f in db.list_fighters(profile_id) if f["name"] == "Fighter One")
+    page = client.get("/camp").text
+    top = page[page.index('id="fighters"'):page.index('id="squad-tools"')]
+    assert "+ Add a fighter" in top and "Remove a fighter" in top
+    assert f'action="/fighters/{first["id"]}/archive"' in top
+    # A refusal (here the free plan's one fighter) comes back to the top form,
+    # not into the squad tools.
+    refused = client.post("/coach/fighters", data={"csrf_token": token, "name": "Fighter Two",
+                                                   "next_path": "/camp#fighters"}, follow_redirects=False)
+    assert "at=top" in refused.headers["location"] and refused.headers["location"].endswith("#fighters")
+    page = client.get(refused.headers["location"]).text
+    assert 'id="fighterErrorTop" role="alert"\n         >This plan holds' in page
+    assert 'id="fighterError" role="alert"\n       hidden>' in page
+    assert 'value="Fighter Two"' in page
+    blank = client.post("/coach/fighters", data={"csrf_token": token, "name": "   ",
+                                                 "next_path": "/camp#fighters"}, follow_redirects=False)
+    assert "at=top" in blank.headers["location"]
+    # The squad-tools form keeps its own address for refusals.
+    assert client.post("/coach/fighters", data={"csrf_token": token, "name": " "},
+                       follow_redirects=False).headers["location"].endswith("#squad")
+    # Removing from the top returns to the top.
+    gone = client.post(f"/fighters/{first['id']}/archive", data={"csrf_token": token, "next": "/camp#fighters"},
+                       follow_redirects=False)
+    assert gone.headers["location"] == "/camp#fighters"
+    assert int(first["id"]) not in {int(f["id"]) for f in db.list_fighters(profile_id)}
+    # The address stays on this site.
+    other = db.create_fighter(profile_id, "Fighter Three")
+    away = client.post(f"/fighters/{other['id']}/archive", data={"csrf_token": token, "next": "https://evil.example"},
+                       follow_redirects=False)
+    assert not away.headers["location"].startswith("https://evil")

@@ -9674,7 +9674,7 @@ def pin_fighter(request: Request, fighter_id: int, next: str = Form("/camp")):
 
 
 @app.post("/fighters/{fighter_id}/archive", dependencies=[Depends(require_csrf)])
-def archive_roster_fighter(request: Request, fighter_id: int):
+def archive_roster_fighter(request: Request, fighter_id: int, next: str = Form("/camp#roster")):
     """Take a fighter off the roster (QA, 2026-12-12: there was no way to).
 
     Archived, not deleted (core.db.archive_fighter): their fights stay in the
@@ -9688,7 +9688,8 @@ def archive_roster_fighter(request: Request, fighter_id: int):
     archive_fighter(profile_id, fighter_id)
     if int((get_profile(profile_id) or {}).get("pinned_fighter_id") or 0) == fighter_id:
         set_pinned_fighter(profile_id, None)
-    return RedirectResponse("/camp#roster", status_code=303)
+    # The tab of the fighter just removed is gone, so drop any ?fighter=.
+    return RedirectResponse(_safe_next(next, "/camp#roster"), status_code=303)
 
 
 @app.post("/fighters/{fighter_id}/training", dependencies=[Depends(require_csrf)])
@@ -10279,7 +10280,7 @@ def _first_report_page(request: Request):
 
 @app.get("/camp", response_class=HTMLResponse)
 def fight_camp_page(request: Request, error: str = "", name: str = "", session: str = "", redeem: str = "",
-                    full: str = "", fighter: str = ""):
+                    full: str = "", fighter: str = "", at: str = ""):
     """Fight Camp: missions from the latest fight, progress, and the squad.
 
     Progress (/dashboard) and the coach portal (/coach) were two pages about
@@ -10440,6 +10441,9 @@ def fight_camp_page(request: Request, error: str = "", name: str = "", session: 
             # and then having to retype it is two punishments for one slip.
             "roster_error": error[:200],
             "roster_name": name[:80],
+            # Which add-a-fighter form was refused: the one at the top of the
+            # page (at=top) or the one in the squad tools.
+            "roster_at_top": at == "top",
         },
     )
 
@@ -10465,10 +10469,16 @@ def _form_refusal(message: str, next_path: str, fallback: str) -> RedirectRespon
         urlunsplit(split._replace(query=urlencode(query, doseq=True))), status_code=303)
 
 
-def _roster_refusal(message: str, typed: str) -> RedirectResponse:
-    """Send a rejected roster addition back to /coach, message and name intact."""
-    query = urlencode({"error": message, "name": " ".join(typed.split())[:80]})
-    return RedirectResponse(f"/camp?{query}#squad", status_code=303)
+def _roster_refusal(message: str, typed: str, *, at_top: bool = False) -> RedirectResponse:
+    """Send a rejected roster addition back to Fight Camp, message and name intact.
+
+    at_top: it came from the fighter bar at the top of the page, so the
+    message goes back there rather than into the squad tools below.
+    """
+    fields = {"error": message, "name": " ".join(typed.split())[:80]}
+    if at_top:
+        fields["at"] = "top"
+    return RedirectResponse(f"/camp?{urlencode(fields)}#{'fighters' if at_top else 'squad'}", status_code=303)
 
 
 @app.post("/coach/fighters", dependencies=[Depends(require_csrf)])
@@ -10484,12 +10494,13 @@ def add_coach_fighter(request: Request, name: str = Form(...), next_path: str = 
         return RedirectResponse("/login?next=/coach", status_code=303)
     roster = list_fighters(profile_id)
     cleaned = " ".join(name.split())
+    at_top = next_path.startswith("/camp#fighters")
     # Both refusals return to /coach with the message instead of raising, which
     # rendered a full-page 400 and threw away the squad view. required= on the
     # input catches an empty box but not a box holding only spaces, so this is
     # reachable by typing one space, and it was the whole page for that.
     if not cleaned:
-        return _roster_refusal("A fighter needs a name.", name)
+        return _roster_refusal("A fighter needs a name.", name, at_top=at_top)
     if not any(f["name"].lower() == cleaned.lower() for f in roster):
         capacity = roster_capacity(_request_plan(request), len(roster))
         if not capacity["can_add"]:
@@ -10497,7 +10508,7 @@ def add_coach_fighter(request: Request, name: str = Form(...), next_path: str = 
                 f"This plan holds {capacity['limit']} "
                 f"fighter{'s' if capacity['limit'] != 1 else ''} and they are all in use. "
                 "Archive one you no longer coach, or move to a plan with more room.",
-                name,
+                name, at_top=at_top,
             )
     create_fighter(profile_id, cleaned)
     return RedirectResponse(_safe_next(next_path, "/camp#squad"), status_code=303)
