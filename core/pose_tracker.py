@@ -307,7 +307,11 @@ class QualityController:
 
         needed = remaining_video * self.source_fps / max(1e-6, affordable)
         floor_stride = max(1, int(self.source_fps / max(1e-6, self.min_fps)))
-        chosen = max(1, min(int(needed) + 1, floor_stride))
+        # Never denser than the run already was. A 25 fps source starts at
+        # stride 2 (12.5 fps, the nearest to target_tracking_fps); its floor
+        # stride is 1, and without this a run found to be BEHIND its budget
+        # would answer by analysing twice as many frames.
+        chosen = max(self.stride, min(int(needed) + 1, floor_stride))
         self.stride = chosen
         self.planned_stride = chosen
         self.mode = "deadline"

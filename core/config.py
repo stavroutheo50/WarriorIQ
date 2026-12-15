@@ -209,12 +209,24 @@ class Settings:
     #    6.2 fps   1.47x realtime   A 0.642  B 0.745   121 events   2 confusions
     #
     # 6 costs two identity confusions and two events, and buys 23% of the run
-    # back. It is the right trade while punch counting is off and kicks are 29%
-    # precise: what the report actually publishes is movement, which is an
-    # average over tracked frames and clears min_metric_samples at either rate.
-    # Absolute tracked frames do fall by about 38%, so revisit this the moment
-    # strike timing starts being measured rather than estimated.
-    min_tracking_fps: float = float(os.getenv("WARRIORIQ_MIN_FPS", "6"))
+    # back. It was the right trade while punch counting was off and kicks were
+    # 29% precise, on the condition that it be revisited "the moment strike
+    # timing starts being measured rather than estimated".
+    #
+    # Revisited 2026-12-15, now 15. The owner's Kick Light bout (2ec6d55ac83f,
+    # a phone screen recording too heavy to analyse in real time) was planned
+    # down to this floor and tracked at 6.3 fps. 48 random moments of it were
+    # judged by eye from six still frames each, before looking at what the
+    # counter had counted (tools/strike_key_sheets.py): 11 strikes thrown.
+    # Replayed from the 6.3 fps track the counter found 4 of them; from the
+    # same bout re-tracked at 15.8 fps (tools/retrack_marked_fight.py) it found
+    # 9, and counted a strike where none was thrown 4 times instead of 3. Of
+    # the 7 missed at 6.3 fps, 5 never became a candidate at all: a punch lasts
+    # about a sixth of a second, so it got one frame or none. Both fighters
+    # were tracked through every one of them. So this is equal to
+    # target_tracking_fps: footage too heavy for real time is analysed at the
+    # normal rate and takes longer, and the report says the budget was missed.
+    min_tracking_fps: float = float(os.getenv("WARRIORIQ_MIN_FPS", "15"))
     max_tracking_fps: float = float(os.getenv("WARRIORIQ_MAX_FPS", "30"))
     # Frames handed to the pose model in one call where the frames are known
     # ahead of time (the backward identity pass). One call per frame paid the
@@ -722,9 +734,10 @@ class Settings:
     # How long a fighter can go unseen before an action in flight is abandoned
     # rather than joined across the gap.
     #
-    # Derived, not chosen: the stride governor never samples slower than
-    # min_tracking_fps, which is 6, so consecutive observations of one fighter
-    # are at most about 0.167s apart in normal running. Anything past this is
+    # Derived, not chosen: the stride governor was written never to sample
+    # slower than 6 fps (min_tracking_fps, 15 since 2026-12-15), so
+    # consecutive observations of one fighter are at most about 0.167s apart
+    # in normal running. Anything past this is
     # three times that floor - long enough that the whole of a strike could have
     # happened inside it unseen, and the engine would otherwise pair a wind-up
     # from before the gap with a retraction from after it and publish the two as
