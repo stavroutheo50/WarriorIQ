@@ -53,7 +53,23 @@ class BudgetPlanTests(unittest.TestCase):
         self.assertEqual(q.budget_reason, "on_track")
         self.assertTrue(q.budget_expected_met)
 
+    def _with_floor(self, fps):
+        """The planner's own mechanism, under a floor below the target.
+
+        Since 2026-12-15 the default floor equals target_tracking_fps, so on
+        ordinary footage there is no room left to sample less. The mechanism is
+        still there for a machine that sets WARRIORIQ_MIN_FPS lower.
+        """
+        from dataclasses import replace
+        from unittest import mock
+
+        from core import pose_tracker
+        patcher = mock.patch.object(pose_tracker, "SETTINGS", replace(pose_tracker.SETTINGS, min_tracking_fps=fps))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_a_slow_run_samples_less(self):
+        self._with_floor(6)
         q = self._controller()
         before = q.stride
         # 40 frames took 30s of wall for 3s of video - badly behind.
@@ -75,6 +91,29 @@ class BudgetPlanTests(unittest.TestCase):
         self.assertGreaterEqual(q.effective_fps, min(q.source_fps, SETTINGS.min_tracking_fps) - 1e-6)
         self.assertFalse(q.budget_expected_met)
         self.assertEqual(q.budget_reason, "cannot_meet_budget_above_quality_floor")
+
+    def test_the_default_floor_keeps_strikes_on_heavy_footage(self):
+        """2026-12-15: at 6.3 fps the counter found 4 of 11 strikes, at 15.8 fps 9.
+
+        The owner's bout is a 31.66 fps phone recording too heavy to analyse in
+        real time. Far behind its budget it must stay at the normal rate.
+        """
+        from core.config import Settings
+        self.assertEqual(Settings().min_tracking_fps, 15.0)
+        q = self._controller(source_fps=31.66)
+        q.plan_for_budget(analyzed_frames=40, processed_seconds=0.5,
+                          elapsed_seconds=300.0, segment_duration=214.0)
+        self.assertEqual(q.stride, 2)
+        self.assertFalse(q.budget_expected_met)
+        self.assertEqual(q.budget_reason, "cannot_meet_budget_above_quality_floor")
+
+    def test_a_run_behind_its_budget_never_samples_more(self):
+        """25 fps starts at stride 2 (12.5 fps) and its floor stride is 1."""
+        q = self._controller(source_fps=25.0)
+        before = q.stride
+        q.plan_for_budget(analyzed_frames=40, processed_seconds=0.5,
+                          elapsed_seconds=300.0, segment_duration=109.0)
+        self.assertGreaterEqual(q.stride, before)
 
     def test_it_plans_once_and_then_stops(self):
         """A controller that keeps re-deciding is the one that was switched off
@@ -100,6 +139,7 @@ class BudgetPlanTests(unittest.TestCase):
         that spent 30 s loading and sweeping still said "on_track" and then
         finished 30 s over - QA saw 2:54 for a 2:40 fight.
         """
+        self._with_floor(6)
         without = self._controller()
         without.plan_for_budget(analyzed_frames=40, processed_seconds=10.0,
                                 elapsed_seconds=2.0, segment_duration=109.0)
@@ -212,11 +252,13 @@ class ShorterWaitTests(unittest.TestCase):
         self.assertEqual(q.budget_fraction, 1.0)
 
     def test_on_samples_less_to_finish_sooner_but_never_below_the_floor(self):
-        whole = self._plan(shorter_wait=False, budget_fraction=None)
-        shorter = self._plan(shorter_wait=True, budget_fraction=None)
+        # Under a floor below the target: with the default (equal to the
+        # target since 2026-12-15) there is nothing left to give.
+        whole = self._plan(shorter_wait=False, budget_fraction=None, min_tracking_fps=6.0)
+        shorter = self._plan(shorter_wait=True, budget_fraction=None, min_tracking_fps=6.0)
         self.assertEqual(shorter.budget_fraction, 0.6)
         self.assertGreater(shorter.stride, whole.stride)
-        self.assertGreaterEqual(shorter.effective_fps, min(shorter.source_fps, SETTINGS.min_tracking_fps) - 1e-6)
+        self.assertGreaterEqual(shorter.effective_fps, min(shorter.source_fps, 6.0) - 1e-6)
 
     def test_an_explicit_fraction_wins_and_is_kept_sensible(self):
         self.assertEqual(self._plan(shorter_wait=True, budget_fraction=0.8).budget_fraction, 0.8)

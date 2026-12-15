@@ -196,6 +196,12 @@ class PlanningIsReproducibleTests(unittest.TestCase):
         """
         import tempfile
 
+        # Under a floor below the target: the default floor equals the target
+        # since 2026-12-15 (core/config.py min_tracking_fps), which leaves
+        # ordinary footage no room to sample less.
+        floor = SETTINGS.min_tracking_fps
+        object.__setattr__(SETTINGS, "min_tracking_fps", 6.0)
+        self.addCleanup(object.__setattr__, SETTINGS, "min_tracking_fps", floor)
         strides = []
         for cost, name in ((0.02, "Fast card"), (0.40, "Slow card")):
             with mock.patch.dict(os.environ, {
