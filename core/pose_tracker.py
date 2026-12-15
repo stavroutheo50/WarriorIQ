@@ -480,6 +480,7 @@ class PoseTracker:
             )
         self.model = YOLO(model_path, task=POSE_TASK)
         self._focus_model = None
+        self._focus_engine_failed = False
         self._focus_lock = RLock()
         self._warmed = False
         # Seconds spent inside track(), split by step, for the report's
@@ -598,18 +599,40 @@ class PoseTracker:
         settings as recover_from_guidance; only when it is paid changes.
         """
         with self._focus_lock:
-            self._get_focus_model().predict(
-                np.zeros((480, 240, 3), dtype=np.uint8), device=self.device,
-                imgsz=384 if self.uses_cuda else 320, conf=max(0.10, SETTINGS.detection_conf * 0.65),
-                classes=[0], verbose=False)
+            self._focus_predict(
+                np.zeros((480, 240, 3), dtype=np.uint8),
+                imgsz=384 if self.uses_cuda else 320, conf=max(0.10, SETTINGS.detection_conf * 0.65))
+
+    def _focus_on_engine(self) -> bool:
+        """Whether the search runs on the main pass's TensorRT engine (WARRIORIQ_FAST_SEARCH)."""
+        return (SETTINGS.fast_search and not self._focus_engine_failed
+                and str(self.model_path).endswith(".engine"))
+
+    def _focus_predict(self, image, imgsz: int, conf: float):
+        """One prediction on the search model; an engine that fails here falls back to PyTorch once."""
+        try:
+            return self._get_focus_model().predict(
+                image, device=self.device, imgsz=imgsz, conf=conf, classes=[0], verbose=False)
+        except Exception as exc:  # noqa: BLE001 - the engine was the experiment, not the search
+            if not self._focus_on_engine():
+                raise
+            LOGGER.warning("focus_engine_failed error=%s detail=%s - the missing-fighter search "
+                           "falls back to PyTorch for the rest of this run",
+                           type(exc).__name__, str(exc)[:200])
+            self._focus_engine_failed = True
+            self._focus_model = None
+            return self._get_focus_model().predict(
+                image, device=self.device, imgsz=imgsz, conf=conf, classes=[0], verbose=False)
 
     def _get_focus_model(self):
         if self._focus_model is None:
             # Keep selection/crop geometry away from BoT-SORT's predictor.
-            # A second TensorRT context can exhaust VRAM; use the PT weights.
+            # A second TensorRT context can exhaust VRAM; use the PT weights,
+            # unless WARRIORIQ_FAST_SEARCH asks for the engine (a second YOLO
+            # object, so the tracker's own predictor is still never touched).
             focus_path = self.model_path
             pt_path = Path(SETTINGS.pose_model_pt)
-            if self.model_path.endswith(".engine") and pt_path.exists():
+            if self.model_path.endswith(".engine") and pt_path.exists() and not self._focus_on_engine():
                 focus_path = str(pt_path)
             LOGGER.info("focus_backend=%s model=%s",
                         "tensorrt" if focus_path.endswith(".engine") else "pytorch", focus_path)
@@ -962,15 +985,11 @@ class PoseTracker:
         # frames in a round, so looping costs nothing worth protecting.
         search_started = time.perf_counter()
         with self._focus_lock:
-            model = self._get_focus_model()
             results = [
-                model.predict(
+                self._focus_predict(
                     request[4],
-                    device=self.device,
                     imgsz=384 if self.uses_cuda else 320,
                     conf=max(0.10, SETTINGS.detection_conf * 0.65),
-                    classes=[0],
-                    verbose=False,
                 )[0]
                 for request in requests
             ]
