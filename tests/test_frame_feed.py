@@ -90,6 +90,18 @@ class FrameBreakdownTests(unittest.TestCase):
         self.assertEqual(breakdown, {"pose_model": 0.06, "reading_video": 0.01, "other": 0.03})
         self.assertIsNone(_frame_breakdown(steps, total=10.0, frames=0))
 
+    def test_the_frame_loop_names_what_used_to_be_other(self):
+        """2026-12-15: "other" was 42 ms of a 208 ms frame, the largest line.
+
+        Every part of the loop that had no timer now has one, so the speed page
+        says which part it was instead of "everything else".
+        """
+        source = (Path(__file__).resolve().parents[1] / "core" / "analyzer.py").read_text(encoding="utf-8")
+        for step in ("frame_copies", "pose_untimed", "waiting_for_sam", "identity_rescue",
+                     "live_progress", "bookkeeping"):
+            self.assertIn(f'"{step}": 0.0', source, step)
+            self.assertIn(f'step_seconds["{step}"] +=', source, step)
+
     def test_report_shows_the_breakdown(self):
         page = (Path(__file__).resolve().parents[1] / "app" / "templates" / "result.html").read_text(encoding="utf-8")
         self.assertIn('id="report-frame-breakdown"', page)
