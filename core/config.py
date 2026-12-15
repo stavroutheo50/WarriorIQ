@@ -141,9 +141,15 @@ class Settings:
     # PyTorch was chosen in case a second engine context ran out of video
     # memory; that was never measured. Same model, so no quality change is
     # expected. If the engine cannot run the search, it falls back to PyTorch
-    # for the rest of the run. Off until run-speed-test.bat shows who-is-who
-    # does not get worse.
-    fast_search: bool = env_bool("WARRIORIQ_FAST_SEARCH", False)
+    # for the rest of the run.
+    #
+    # On since 2026-12-15. run-speed-test.bat, 9 hand-marked clips on the
+    # owner's RTX 5060: 994 s off, 920 s on (7% faster, 8 of 9 clips faster),
+    # who-is-who right 245/268 off and 246/268 on, wrong person 12 and 11. On
+    # one clip the engine refused a very thin crop and the search fell back to
+    # PyTorch as designed; such crops are now padded (pose_tracker
+    # ENGINE_MIN_ASPECT). WARRIORIQ_FAST_SEARCH=0 turns it off.
+    fast_search: bool = env_bool("WARRIORIQ_FAST_SEARCH", True)
     # Threads for OpenCV's own work (camera motion, colour conversion,
     # resizing). Ultralytics sets it to one when it is imported; -1 gives
     # OpenCV back its default, every core (core/pose_tracker.py).

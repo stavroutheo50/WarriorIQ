@@ -457,6 +457,32 @@ def _own_engine_besides(rejected: str | Path) -> Path | None:
 SEARCH_BESIDE_OPPONENT = os.getenv("WARRIORIQ_SEARCH_BESIDE_OPPONENT", "0").strip().lower() in {"1", "true", "yes", "on"}
 
 
+# The thinnest crop the TensorRT engine is given, as short side over long side.
+#
+# 2026-12-15, run-speed-test.bat on the RTX 5060: on clip ma604 the engine
+# refused a crop with "TopK: length of reduction axis ... is smaller than K
+# (300)". The model keeps its 300 best candidates, and a sliver of a crop - a
+# fighter cut off at the frame edge - scaled to 384 px on its long side has
+# fewer than 300 places to look (about short x long x 21 / 1024 of them, so
+# under about 40 px). PyTorch copes, the engine does not. A quarter keeps a
+# 384 px crop at over 3,000; ordinary crops are never that thin and are
+# untouched.
+ENGINE_MIN_ASPECT = 0.25
+
+
+def _no_thinner_than(image, min_aspect: float):
+    """Pad the short side with the letterbox grey, at the right or bottom, so
+    every coordinate in the original image stays where it was."""
+    height, width = image.shape[:2]
+    long_side = max(height, width)
+    short_wanted = int(math.ceil(long_side * min_aspect))
+    if min(height, width) >= short_wanted:
+        return image
+    pad_bottom = max(0, short_wanted - height)
+    pad_right = max(0, short_wanted - width)
+    return cv2.copyMakeBorder(image, 0, pad_bottom, 0, pad_right, cv2.BORDER_CONSTANT, value=(114, 114, 114))
+
+
 class PoseTracker:
     def __init__(self):
         requested = str(SETTINGS.device).strip().lower()
@@ -605,14 +631,16 @@ class PoseTracker:
 
     def _focus_on_engine(self) -> bool:
         """Whether the search runs on the main pass's TensorRT engine (WARRIORIQ_FAST_SEARCH)."""
-        return (SETTINGS.fast_search and not self._focus_engine_failed
-                and str(self.model_path).endswith(".engine"))
+        return (SETTINGS.fast_search and not getattr(self, "_focus_engine_failed", False)
+                and str(getattr(self, "model_path", "")).endswith(".engine"))
 
     def _focus_predict(self, image, imgsz: int, conf: float):
         """One prediction on the search model; an engine that fails here falls back to PyTorch once."""
         try:
+            on_engine = self._focus_on_engine()
             return self._get_focus_model().predict(
-                image, device=self.device, imgsz=imgsz, conf=conf, classes=[0], verbose=False)
+                _no_thinner_than(image, ENGINE_MIN_ASPECT) if on_engine else image,
+                device=self.device, imgsz=imgsz, conf=conf, classes=[0], verbose=False)
         except Exception as exc:  # noqa: BLE001 - the engine was the experiment, not the search
             if not self._focus_on_engine():
                 raise
