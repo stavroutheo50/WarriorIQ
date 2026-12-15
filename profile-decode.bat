@@ -1,5 +1,5 @@
 @echo off
-REM How fast this PC decodes a fight video, on the processor and on the graphics card (about a minute).
+REM How fast this PC decodes a fight video, processor vs graphics card, and whether a colour fix makes their pictures match (about two minutes).
 REM Drag a fight video onto this .bat. Nothing is analysed or changed.
 REM Run it while no fight is being analysed.
 REM Result: the table in the window (send a screenshot) and logs\decode-profile.txt.

@@ -12,7 +12,11 @@ backward pass. Before anything changes how videos are read, this measures it:
   * each of them with two decoders running at once, as in a real run;
   * how far the graphics card's pictures differ from the processor's, pixel
     by pixel. Tracking must not get worse, so a faster decoder whose
-    pictures differ is only a candidate, to be checked on whole fights.
+    pictures differ is only a candidate, to be checked on whole fights;
+  * what kind of difference it is (2026-12-15: 5.9 of 255 on every frame,
+    60% of pixels off by more than 8, on the owner's PC): a frame out of
+    step, whole-picture colour (brightness range or colour matrix), or fine
+    detail - and how much is left after the best fixed colour correction.
 
     python tools/profile_decode.py fight.mp4
     python tools/profile_decode.py fight.mp4 --frames 1800
@@ -32,6 +36,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 COMPARE_FRAMES = 60
+# Held in memory as pairs: 30 frames of a 2532x1170 video is about 0.5 GB.
+DIAGNOSE_FRAMES = 30
 
 
 def fourcc_text(value: float) -> str:
@@ -147,6 +153,146 @@ def compare_pictures(path: Path, frames: int) -> dict:
             "share_pixels_off_by_more_than_8": sum(big) / compared}
 
 
+def _frames(capture, skip: int = 0):
+    """Pictures from an open capture, after dropping the first `skip`."""
+    for _ in range(skip):
+        if not capture.grab():
+            return
+    while True:
+        ok, frame = capture.read()
+        if not ok or frame is None:
+            return
+        yield frame
+
+
+def best_offset(cpu_frames: list, gpu_frames: list, reach: int = 2) -> int:
+    """How many frames the graphics card's pictures run ahead (+) or behind (-).
+
+    A decoder that drops or repeats a frame at the start would show up as a
+    large, steady difference that no colour correction removes."""
+    import numpy as np
+
+    def cost(offset: int) -> float:
+        pairs = [(cpu_frames[i + offset], gpu_frames[i]) for i in range(len(gpu_frames))
+                 if 0 <= i + offset < len(cpu_frames)]
+        return float(np.mean([np.abs(a.astype(np.int16) - b.astype(np.int16)).mean() for a, b in pairs]))
+
+    return min(range(-reach, reach + 1), key=cost)
+
+
+def explain_difference(cpu_frames, gpu_frames, samples_per_frame: int = 20000) -> dict:
+    """What kind of difference it is, and whether a fixed colour correction removes it.
+
+    Pictures decoded the same way but turned into colours with a different
+    brightness range or colour matrix differ by the same affine map on every
+    pixel: gpu = M x cpu + c. That is fitted on sampled pixels, then applied
+    to every pixel, and what is left over is reported. If almost nothing is
+    left, the graphics card's pictures can be corrected to match. The left-over
+    on blurred pictures separates fine detail (edges, colour sharpening) from
+    whole-picture colour.
+    """
+    import cv2
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    pairs = []
+    for a, b in zip(cpu_frames, gpu_frames):
+        if a.shape != b.shape:
+            return {"error": "the two decoders give pictures of different sizes"}
+        pairs.append((a, b))
+    if not pairs:
+        return {"error": "no frames compared"}
+
+    xs, ys, signed = [], [], []
+    for a, b in pairs:
+        flat_a, flat_b = a.reshape(-1, 3), b.reshape(-1, 3)
+        pick = rng.integers(0, flat_a.shape[0], size=min(samples_per_frame, flat_a.shape[0]))
+        xs.append(flat_a[pick].astype(np.float64))
+        ys.append(flat_b[pick].astype(np.float64))
+        signed.append((b.astype(np.float64) - a.astype(np.float64)).reshape(-1, 3).mean(axis=0))
+    x = np.concatenate(xs)
+    y = np.concatenate(ys)
+    design = np.hstack([x, np.ones((x.shape[0], 1))])
+    fit, *_ = np.linalg.lstsq(design, y, rcond=None)   # 4x3: three colour weights and an offset
+
+    raw, corrected, corrected_big, blurred_raw, blurred_corrected = [], [], [], [], []
+    for a, b in pairs:
+        fa = a.reshape(-1, 3).astype(np.float32)
+        mapped = (fa @ fit[:3].astype(np.float32) + fit[3].astype(np.float32))
+        mapped = np.clip(np.rint(mapped), 0, 255).astype(np.uint8).reshape(a.shape)
+        delta = np.abs(b.astype(np.int16) - a.astype(np.int16))
+        fixed = np.abs(b.astype(np.int16) - mapped.astype(np.int16))
+        raw.append(float(delta.mean()))
+        corrected.append(float(fixed.mean()))
+        corrected_big.append(float((fixed.max(axis=2) > 8).mean()))
+        blur_a = cv2.GaussianBlur(a, (9, 9), 0).astype(np.int16)
+        blur_b = cv2.GaussianBlur(b, (9, 9), 0).astype(np.int16)
+        blur_m = cv2.GaussianBlur(mapped, (9, 9), 0).astype(np.int16)
+        blurred_raw.append(float(np.abs(blur_b - blur_a).mean()))
+        blurred_corrected.append(float(np.abs(blur_b - blur_m).mean()))
+    n = len(pairs)
+    channel_shift = np.mean(signed, axis=0)
+    return {
+        "frames": n,
+        "raw": sum(raw) / n,
+        "shift_bgr": [float(v) for v in channel_shift],
+        "corrected": sum(corrected) / n,
+        "corrected_share_off_by_more_than_8": sum(corrected_big) / n,
+        "blurred_raw": sum(blurred_raw) / n,
+        "blurred_corrected": sum(blurred_corrected) / n,
+        "fit": [[round(float(v), 4) for v in row] for row in fit],
+    }
+
+
+def diagnose(path: Path, frames: int) -> dict:
+    """Open both decoders, line their frames up, and explain the difference."""
+    cpu, _ = open_video(path, False)
+    gpu, on = open_video(path, True)
+    if cpu is None or gpu is None:
+        if cpu is not None:
+            cpu.release()
+        return {"error": on}
+    try:
+        head = 8
+        cpu_head = [f for _, f in zip(range(head), _frames(cpu))]
+        gpu_head = [f for _, f in zip(range(head), _frames(gpu))]
+    finally:
+        cpu.release()
+        gpu.release()
+    if len(cpu_head) < head or len(gpu_head) < head:
+        return {"error": "video too short to compare"}
+    if cpu_head[0].shape != gpu_head[0].shape:
+        return {"error": "the two decoders give pictures of different sizes"}
+    offset = best_offset(cpu_head, gpu_head)
+    cpu, _ = open_video(path, False)
+    gpu, _ = open_video(path, True)
+    try:
+        cpu_iter = _frames(cpu, skip=max(0, offset))
+        gpu_iter = _frames(gpu, skip=max(0, -offset))
+        result = explain_difference(
+            (f for _, f in zip(range(frames), cpu_iter)), (f for _, f in zip(range(frames), gpu_iter)))
+    finally:
+        cpu.release()
+        gpu.release()
+    result["offset"] = offset
+    return result
+
+
+def diagnosis_lines(result: dict) -> list[str]:
+    if "error" in result:
+        return [f"Colour check: not run - {result['error']}"]
+    b, g, r = result["shift_bgr"]
+    return [
+        f"Colour check over {result['frames']} frames"
+        + ("" if result["offset"] == 0 else f" (graphics card frames lined up {result['offset']:+d})") + ":",
+        f"  difference as decoded        {result['raw']:.2f} of 255   (blurred {result['blurred_raw']:.2f})",
+        f"  average shift blue/green/red {b:+.2f} / {g:+.2f} / {r:+.2f}",
+        f"  after a fixed colour fix     {result['corrected']:.2f} of 255   (blurred {result['blurred_corrected']:.2f}), "
+        f"{100 * result['corrected_share_off_by_more_than_8']:.2f}% of pixels still off by more than 8",
+        f"  colour fix: {result['fit']}",
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     import cv2
 
@@ -177,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
              f"OpenCV {cv2.__version__}, {args.frames} frames per test, one in {args.convert_every} converted",
              ""]
     print(lines[0])
-    print("Timing... (about a minute)")
+    print("Timing... (about two minutes)")
 
     rows = []
     for label, hardware, two in (("processor, one decoder", False, False),
@@ -203,6 +349,11 @@ def main(argv: list[str] | None = None) -> int:
             f"(worst frame {comparison['worst_frame_difference']:.2f}), "
             f"{100 * comparison['share_pixels_off_by_more_than_8']:.2f}% of pixels off by more than 8")
     print(lines[-1])
+    if "error" not in comparison:
+        print("Checking whether a colour fix makes them match...")
+        diagnosis = diagnosis_lines(diagnose(path, DIAGNOSE_FRAMES))
+        lines += [""] + diagnosis
+        print("\n".join(diagnosis))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
