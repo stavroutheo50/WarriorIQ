@@ -134,6 +134,16 @@ class Settings:
     # the pose model 10 ms. On runs it at a quarter of each side instead of a
     # half. Off until run-speed-test.bat shows who-is-who does not get worse.
     fast_camera_motion: bool = env_bool("WARRIORIQ_FAST_CAMERA_MOTION", False)
+    # Run the missing-fighter search (crops around where a fighter should be)
+    # on the TensorRT engine the main pass uses, instead of the PyTorch
+    # weights. On the RTX 5060 (2026-12-15) a crop cost 31 ms against 13.5 ms
+    # for a whole frame on the engine: 11.7 ms of an 80 ms analysed frame.
+    # PyTorch was chosen in case a second engine context ran out of video
+    # memory; that was never measured. Same model, so no quality change is
+    # expected. If the engine cannot run the search, it falls back to PyTorch
+    # for the rest of the run. Off until run-speed-test.bat shows who-is-who
+    # does not get worse.
+    fast_search: bool = env_bool("WARRIORIQ_FAST_SEARCH", False)
     # Threads for OpenCV's own work (camera motion, colour conversion,
     # resizing). Ultralytics sets it to one when it is imported; -1 gives
     # OpenCV back its default, every core (core/pose_tracker.py).
