@@ -1481,7 +1481,12 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
     # nothing said which part of the loop it was.
     step_seconds = {"reading_video": 0.0, "missing_fighter_search": 0.0,
                     "identity": 0.0, "joint_refinement": 0.0,
-                    "pose_measures": 0.0, "strike_detection": 0.0, "tracking_file": 0.0}
+                    "pose_measures": 0.0, "strike_detection": 0.0, "tracking_file": 0.0,
+                    # 2026-12-15: "other" was still 42 ms of a 208 ms frame on
+                    # the owner's heavy bout - the largest single line. These
+                    # name the rest of the loop. Measurement only.
+                    "frame_copies": 0.0, "pose_untimed": 0.0, "waiting_for_sam": 0.0,
+                    "identity_rescue": 0.0, "live_progress": 0.0, "bookkeeping": 0.0}
 
     # The camera's move between analysed frames (core/camera_motion.py), seeded
     # with the selection frame the identities start from.
@@ -1621,11 +1626,13 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                 step_seconds["reading_video"] += time.perf_counter() - read_started
                 if frame is None:
                     break
+                copies_started = time.perf_counter()
                 if fallback_buffer_enabled:
                     frame_buffer.append((source_frame, frame.copy()))
                 if wants_history:
                     ai_history.append(cv2.resize(frame, (640, max(1, round(frame.shape[0] * 640 / frame.shape[1])))))
                     next_ai_history_frame = source_frame + max(1, round(info.fps))
+                step_seconds["frame_copies"] += time.perf_counter() - copies_started
 
                 if not wants_inference:
                     continue
@@ -1642,10 +1649,18 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                 next_inference_frame = source_frame + max(1, inference_stride)
                 feed.allow_through(next_inference_frame)
 
+                pose_started = time.perf_counter()
+                timed_before = sum(pose_tracker.timing.values())
                 people = pose_tracker.track(frame, current_imgsz, frame_index=source_frame)
+                guidance_started = time.perf_counter()
+                # The part of track() its own timers do not cover.
+                step_seconds["pose_untimed"] += max(0.0, (guidance_started - pose_started)
+                                                    - (sum(pose_tracker.timing.values()) - timed_before))
+                # Blocks until the SAM2 sweep beside this pass has reached the frame.
                 guidance = (background_sweep.guidance(source_frame, sam_stride) if background_sweep is not None
                             else nearest_guidance(sam_tracks, source_frame, sam_stride))
                 search_started = time.perf_counter()
+                step_seconds["waiting_for_sam"] += search_started - guidance_started
                 focused = pose_tracker.recover_from_guidance(frame, guidance, people)
                 for observation in focused:
                     if observation.track_id == -1001:
@@ -1696,7 +1711,8 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
 
                 # Rare, short-window recovery. Never accept a SAM box directly
                 # as identity; it must still agree with a current detector person.
-                elapsed_now = time.perf_counter() - wall_start
+                rescue_started = time.perf_counter()
+                elapsed_now = rescue_started - wall_start
                 processed_now = max(0.0, seconds - req.start_seconds)
                 speed_now = processed_now / elapsed_now if elapsed_now > 0 else 0.0
                 recovery_allowed = quality.mode != "deadline" or speed_now >= 0.90
@@ -1746,13 +1762,16 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                         anchors_applied.append(record)
                     else:
                         anchors_missed.append(record)
+                step_seconds["identity_rescue"] += time.perf_counter() - rescue_started
 
             # A fighter picked up again by someone wearing their own kit was
             # not lost: take that hand-off back off the suspicious count.
+            handoff_started = time.perf_counter()
             for name, box in manager.handoffs_to_check:
                 if handoff_kit.confirms(frame, box, name):
                     manager.confirm_handoff(name)
             manager.handoffs_to_check.clear()
+            step_seconds["identity_rescue"] += time.perf_counter() - handoff_started
 
             seconds = first_seconds if source_frame == start_frame else decoded_seconds
             spec = round_at_time(rounds, seconds)
@@ -1912,7 +1931,8 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                     },
                 }
                 tracking_file.write(json.dumps(record) + "\n")
-            step_seconds["tracking_file"] += time.perf_counter() - file_started
+            bookkeeping_started = time.perf_counter()
+            step_seconds["tracking_file"] += bookkeeping_started - file_started
             slow_watch.frame(time.perf_counter(), seconds)
 
             processed_seconds = min(segment_duration, max(0.0, seconds - req.start_seconds))
@@ -1941,6 +1961,8 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                     analyzed_frames, processed_seconds, pass_seconds, segment_duration,
                     overhead_seconds=overhead_seconds)
             current_imgsz = quality.imgsz
+            progress_started = time.perf_counter()
+            step_seconds["bookkeeping"] += progress_started - bookkeeping_started
 
             if (analyzed_frames - last_progress_emit >= SETTINGS.progress_interval_frames
                     or (analyzed_frames > last_progress_emit
@@ -1981,6 +2003,7 @@ def _analyze(req: AnalysisRequest, progress_callback: ProgressCallback | None = 
                     observation=_latest_observation(seconds, info.width, info.height, fighter_a, fighter_b, manager),
                     stage_fraction=processed_seconds / max(1e-6, segment_duration),
                 )
+            step_seconds["live_progress"] += time.perf_counter() - progress_started
 
             if source_frame >= end_frame - 1:
                 break
