@@ -1473,6 +1473,11 @@ form.is-picking .upload-steps li.is-done b { font-size: 13px; }
 .fs-split { grid-column: 1 / -1; display: flex; justify-content: center; gap: 3px; height: 4px; }
 .fs-split i { display: block; height: 100%; max-width: 50%; width: var(--share); border-radius: 2px; background: rgba(255, 255, 255, .12); }
 .fs-split-a { transform-origin: right; } .fs-split-b { transform-origin: left; }
+/* Every part keeps its line in both fighters' colours (owner, 2026-12-15:
+   on even parts the faint white bar read as no line at all); the side with
+   the edge is drawn brighter below. */
+.fs-split .fs-split-a { background: linear-gradient(90deg, rgba(140, 194, 255, .2), rgba(140, 194, 255, .5)); }
+.fs-split .fs-split-b { background: linear-gradient(90deg, rgba(255, 100, 112, .5), rgba(255, 100, 112, .2)); }
 .fs-row.is-a .fs-split-a { background: linear-gradient(90deg, rgba(140, 194, 255, .4), rgba(140, 194, 255, 1)); }
 .fs-row.is-b .fs-split-b { background: linear-gradient(90deg, var(--wiq-b), rgba(255, 100, 112, .4)); }
 .fs-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px 28px; margin: 22px 0 0; padding: 18px 0 0; border-top: 1px solid rgba(255, 255, 255, .07); list-style: none; }
