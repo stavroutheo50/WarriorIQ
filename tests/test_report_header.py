@@ -22,7 +22,7 @@ def test_the_jump_bar_follows_the_page_order():
     """Owner, 2026-12-12: the buttons jumped down, up, down, up."""
     bar = TEMPLATE[TEMPLATE.index("data-report-jump>"):TEMPLATE.index("</nav>", TEMPLATE.index("data-report-jump>"))]
     order = [bar.index(f'href="#{part}"') for part in
-             ("fightSummary", "statSheet", "fix-first", "did-well", "quickCheck", "scout", "reportAll")]
+             ("statSheet", "fix-first", "did-well", "quickCheck", "scout", "reportAll")]
     assert order == sorted(order)
     # And on the page: the stat sheet, then "Fix this first", then quick check, then scout.
     assert (TEMPLATE.index('{% include "_stat_sheet.html" %}') < TEMPLATE.rindex("{{ fix_html }}")

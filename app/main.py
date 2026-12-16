@@ -187,7 +187,6 @@ from core.share_pose import best_pose
 from app import site_backup
 from app import qa_fighters
 from app import accuracy as accuracy_answers
-from app import fight_summary
 from app.fight_lab import build as build_fight_lab
 from app.guard_check import is_guard_check
 from app.progress_periods import period_summary
@@ -494,9 +493,6 @@ templates.env.globals["sender_address"] = _sender_address
 templates.env.globals["scout"] = scout
 templates.env.globals["fight_lab"] = build_fight_lab
 templates.env.globals["did_well"] = did_well
-# The fight in one screen at the top of the report (app/fight_summary.py, 2026-12-05).
-templates.env.globals["fight_summary"] = fight_summary.build
-templates.env.globals["fight_summary_headline"] = fight_summary.headline
 # Missing measurements, each reason once (core/metric_catalog.py).
 templates.env.globals["evidence_limitations"] = evidence_limitations
 # What is switched on, for every page that describes the product

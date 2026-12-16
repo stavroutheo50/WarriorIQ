@@ -17,8 +17,8 @@ from core.sport_profiles import build_sport_coaching
 from core.config import SETTINGS
 from core.evidence_trust import accepted_model_event, automated_evidence_trust
 from core.scoring import (
-    SAME_INSTANT_SECONDS, event_legality, is_legal_event, is_verified_scoring_event,
-    minimum_kicks_per_round, score_fight, sport_counted_families, sport_of,
+    RULESETS, SAME_INSTANT_SECONDS, event_legality, is_legal_event, is_verified_scoring_event,
+    minimum_kicks_per_round, normalize_ruleset, score_fight, sport_counted_families, sport_of,
 )
 from core.types import AnalysisRequest, DefenseEvent, RoundSpec, StrikeEvent
 
@@ -538,6 +538,25 @@ ESTIMATED_SCORE_NOTE = (
 _FAMILY_OF_PLURAL = {"punches": "punch", "kicks": "kick", "knees": "knee"}
 
 
+def _ruleset_allows(report: dict | None, family: str) -> bool:
+    """Whether the ruleset this report was scored under allows ``family`` at all.
+
+    True when the report names no known ruleset: the sport's own list stands.
+    """
+    report = report or {}
+    ruleset = ((report.get("scorecard") or {}).get("ruleset")
+               or (report.get("setup") or {}).get("ruleset")
+               or (report.get("request") or {}).get("ruleset"))
+    if not ruleset:
+        return True
+    try:
+        profile = RULESETS[normalize_ruleset(str(ruleset))]
+    except (KeyError, ValueError):
+        return True
+    return bool({"punch": profile.allow_punch, "kick": profile.allow_kick,
+                 "knee": profile.allow_knee}.get(family, True))
+
+
 def published_families(sport: str | None, report: dict | None = None) -> tuple[str, ...]:
     """The strike families a report shows for this sport, singular.
 
@@ -552,6 +571,13 @@ def published_families(sport: str | None, report: dict | None = None) -> tuple[s
         scored = tuple(_FAMILY_OF_PLURAL[f] for f in sport_counted_families(sport or "kickboxing"))
     except (KeyError, ValueError):
         scored = ("punch", "kick", "knee")
+    # The sport's families are the union over its rulesets, so every
+    # kickboxing report listed knees because K-1 allows them. The fight's own
+    # ruleset decides: knees are legal only in K-1 (WAKO; Low Kick, Full
+    # Contact, Kick Light, Light Contact and Point Fighting all forbid them),
+    # and a Kick Light report showed knee counts and asked about knees the
+    # owner never threw (2026-12-16).
+    scored = tuple(family for family in scored if _ruleset_allows(report, family))
     if STRIKE_COUNTS_PUBLISHED or STRIKE_COUNTS_PRECISION_VALIDATED:
         return scored
     # Otherwise only what this sport's accuracy exam passed, for the exact
