@@ -31,6 +31,13 @@ nothing paid for is asked twice.
 Frames go to the provider named by WARRIORIQ_STRIKE_KEY_PROVIDER (anthropic or
 openai), else to whichever of ANTHROPIC_API_KEY / OPENAI_API_KEY is set. Only
 the owner's own fights should be sent.
+
+WARRIORIQ_STRIKE_KEY_PROVIDER=local asks an open vision model on this PC
+instead, through Ollama (https://ollama.com, OLLAMA_HOST, default
+http://localhost:11434): free, and no picture leaves the PC. The model is
+WARRIORIQ_STRIKE_KEY_MODEL, default LOCAL_MODEL, which fits an 8 GB graphics
+card. A small model may well not see who threw in a close exchange; that is
+what the comparison with the person's marks is for (ai-strike-key-local.bat).
 """
 
 from __future__ import annotations
@@ -67,6 +74,12 @@ COLOUR = {"A": (255, 140, 40), "B": (40, 40, 235)}      # BGR: blue for A, red f
 # Rough price of one moment (one image of about 1,800 x 600 px and a short
 # answer) to show before anything is sent. A guide, not a bill.
 DOLLARS_PER_MOMENT = 0.02
+# The open model asked when the provider is "local": Qwen3-VL 8B instruct,
+# 6.2 GB in Ollama's default 4-bit build (ollama.com/library/qwen3-vl).
+LOCAL_MODEL = "qwen3-vl:8b-instruct"
+# One picture and a short answer need little context; Ollama's large default
+# would spend graphics memory the 8 GB card does not have.
+LOCAL_CONTEXT = 8192
 
 SPORT_WORDS = {"KICK_LIGHT": "kickboxing (Kick Light)", "LOW_KICK": "kickboxing (Low Kick)",
                "K1": "kickboxing (K-1)", "FULL_CONTACT": "kickboxing (Full Contact)",
@@ -225,13 +238,38 @@ def provider() -> str | None:
     """The provider to ask: the one named in WARRIORIQ_STRIKE_KEY_PROVIDER, else
     the first with both a key and its SDK installed."""
     name = os.getenv("WARRIORIQ_STRIKE_KEY_PROVIDER", "").strip().lower()
+    if name == "local":
+        return name
     if name in ("anthropic", "openai"):
         return name if _usable(name) else None
     return next((n for n in ("anthropic", "openai") if _usable(n)), None)
 
 
+def _ask_local(image: bytes, text: str) -> str:
+    """One question to the model in Ollama on this PC; its JSON answer as text."""
+    import urllib.request
+
+    host = os.getenv("OLLAMA_HOST", "").strip() or "http://localhost:11434"
+    if "://" not in host:
+        host = "http://" + host
+    body = {
+        "model": os.getenv("WARRIORIQ_STRIKE_KEY_MODEL", LOCAL_MODEL),
+        "messages": [{"role": "user", "content": text,
+                      "images": [base64.b64encode(image).decode("ascii")]}],
+        "format": SCHEMA,
+        "stream": False,
+        "options": {"temperature": 0, "num_ctx": LOCAL_CONTEXT},
+    }
+    request = urllib.request.Request(host.rstrip("/") + "/api/chat", data=json.dumps(body).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=600) as response:
+        return json.loads(response.read().decode("utf-8"))["message"]["content"]
+
+
 def ask(name: str, image: bytes, sport: str) -> dict:
     text = PROMPT.format(sport=sport)
+    if name == "local":
+        return clean_answer(json.loads(_ask_local(image, text)))
     if name == "anthropic":
         import anthropic
 
@@ -496,6 +534,9 @@ def main(argv: list[str] | None = None) -> int:
     elif name is None:
         print("No AI key found: set ANTHROPIC_API_KEY or OPENAI_API_KEY in .env.")
         return 2
+    elif name == "local":
+        model = os.getenv("WARRIORIQ_STRIKE_KEY_MODEL", LOCAL_MODEL)
+        print(f"Asking {model} on this PC about {len(todo)} moments. Free; nothing leaves the PC.")
     else:
         cost = len(todo) * DOLLARS_PER_MOMENT
         print(f"This sends {len(todo)} pictures of this fight to {name}, roughly ${cost:.2f}.")
@@ -524,6 +565,8 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # noqa: BLE001 - keep what was paid for; report and stop
             save_key(folder, key)
             print(f"Stopped at moment {number}: {type(exc).__name__}: {exc}")
+            if name == "local":
+                print("Is Ollama running? Start it from the Start menu, then run this again.")
             print("Answers so far are saved; run it again to carry on.")
             return 1
         save_key(folder, key)
