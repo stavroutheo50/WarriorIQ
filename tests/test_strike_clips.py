@@ -1,0 +1,66 @@
+"""The strike-clip sheets (tools/strike_clips.py): which frames, which crop, and nothing of the marks."""
+
+import gzip
+import json
+import zipfile
+
+import numpy as np
+
+from tools import strike_clips as clips
+
+
+def test_clips_follow_each_other_and_frames_spread_over_each():
+    assert clips.clip_starts(80.0, 81.2) == [80.0, 80.5, 81.0]
+    assert clips.clip_starts(5.0, 5.0) == []
+    assert clips.frame_times(80.0) == [80.0, 80.062, 80.125, 80.188, 80.25, 80.312, 80.375, 80.438]
+
+
+def test_the_crop_holds_both_fighters_in_the_tile_shape_and_stays_in_the_picture():
+    crop = clips.crop_box([100, 100, 300, 400], 1000, 600)
+    x0, y0, x1, y1 = crop
+    assert x0 <= 100 and x1 >= 300 and y0 <= 100 and y1 >= 400
+    assert abs((x1 - x0) / (y1 - y0) - clips.TILE_WIDTH / clips.TILE_HEIGHT) < 0.02
+    assert clips.crop_box([900, 500, 1000, 600], 1000, 600)[2] <= 1000
+    assert clips.crop_box(None, 640, 360) == (0, 0, 640, 360)
+
+
+def test_each_wanted_time_gets_the_frame_on_screen_then(tmp_path):
+    import cv2
+
+    video = tmp_path / "v.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (64, 48))
+    for index in range(20):
+        writer.write(np.full((48, 64, 3), index * 10, np.uint8))
+    writer.release()
+    found = clips.read_frames(video, [0.0, 0.25, 0.95, 1.95])
+    assert sorted(found) == [0.0, 0.25, 0.95, 1.95]
+    for t, frame_number in ((0.0, 0), (0.25, 2), (0.95, 9), (1.95, 19)):
+        assert abs(float(found[t].mean()) - frame_number * 10) < 6
+
+
+def test_the_sheets_cover_the_stretch_and_leave_the_marks_out(tmp_path):
+    import cv2
+
+    fight = tmp_path / "fight"
+    fight.mkdir()
+    with gzip.open(fight / "track.jsonl.gz", "wt") as handle:
+        for i in range(40):
+            handle.write(json.dumps({"time_seconds": i * 0.1,
+                                     "fighter_A": {"observation": {"box": [20, 20, 60, 100]}},
+                                     "fighter_B": {"observation": {"box": [100, 20, 140, 100]}}}) + "\n")
+    (fight / "strikes.human.json").write_text(json.dumps({"strikes": [{"t": 1.0, "fighter": "A"}]}))
+    video = tmp_path / "v.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 20.0, (200, 120))
+    for index in range(80):
+        writer.write(np.full((120, 200, 3), index * 3, np.uint8))
+    writer.release()
+
+    result = clips.export(fight, video, tmp_path / "out.zip", start=0.0, end=3.5)
+    assert result["clips"] == 7 and result["sheets"] == 2
+    with zipfile.ZipFile(tmp_path / "out.zip") as archive:
+        assert sorted(archive.namelist()) == ["clips.json", "sheets/s001.jpg", "sheets/s002.jpg"]
+        info = json.loads(archive.read("clips.json"))
+        assert [c["start"] for s in info["sheets"] for c in s["clips"]] == [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+        assert "strikes" not in json.dumps(info)
+        sheet = cv2.imdecode(np.frombuffer(archive.read("sheets/s001.jpg"), np.uint8), cv2.IMREAD_COLOR)
+        assert sheet.shape[1] == clips.LABEL_WIDTH + clips.CLIP_FRAMES * clips.TILE_WIDTH
