@@ -95,6 +95,22 @@ def test_the_backward_pass_says_where_its_time_went(tmp_path):
     assert sum(split.values()) <= handoff.seconds + 0.05
 
 
+def test_every_part_of_the_backward_pass_is_named(tmp_path):
+    # 2026-12-16: 47.8 s median on the analysis PC, 23.7 s in named steps.
+    # The rest is now named too, and what no step claims shows as "other",
+    # so the steps add up to the whole pass.
+    video = _video(tmp_path / "clip.avi", 12)
+    seen = []
+    handoff = backtrack.backtrack(video, _FakeTracker(), 10.0, 0, 9, [0, 0, 10, 10], [20, 0, 30, 10], 640,
+                                  find_initial=lambda a, b, people, image: (None, None, 0.0, 0.0),
+                                  workdir=tmp_path, step=2, progress=seen.append)
+    split = handoff.time_split
+    assert {"setup", "seeking", "frame_copies", "shot_check", "seed_match", "progress",
+            "cleanup", "other"} <= set(split)
+    assert abs(sum(split.values()) - handoff.seconds) < 0.01
+    assert seen                                   # progress still reported
+
+
 # --- the tracker is fed exactly what Ultralytics' callback would feed it ------
 
 class _RecordingTracker:

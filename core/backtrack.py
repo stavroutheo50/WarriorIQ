@@ -269,6 +269,7 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
     capture = open_capture(video_path)
     saver = ThreadPoolExecutor(max_workers=SAVE_WORKERS, thread_name_prefix="backtrack-save")
     saving: list[tuple[int, Path, object]] = []
+    timing = timing if timing is not None else {}
     try:
         if not capture.isOpened():
             return stored, cuts
@@ -277,11 +278,13 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
         # the picture the forward pass will read under it. A number a
         # variable-rate file skips is filled by the next frame after it.
         reader = FrameReader(capture, capture.get(cv2.CAP_PROP_FPS))
-        if not reader.seek(first):
+        seeking_started = time.perf_counter()
+        sought = reader.seek(first)
+        timing["seeking"] = timing.get("seeking", 0.0) + time.perf_counter() - seeking_started
+        if not sought:
             return stored, cuts
         pending = list(wanted)
         previous_signature = None
-        timing = timing if timing is not None else {}
         while pending:
             decoding_started = time.perf_counter()
             if not reader.grab():
@@ -298,7 +301,9 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
                 break
             # One copy per decoded frame, shared by every key it satisfies: the
             # decoder may reuse its buffer before the save has finished.
+            copying_started = time.perf_counter()
             kept = frame.copy()
+            timing["frame_copies"] = timing.get("frame_copies", 0.0) + time.perf_counter() - copying_started
             for index in keys:
                 path = workdir / f"{index:08d}.jpg"
                 if on_frame is not None:
@@ -307,12 +312,14 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
                 saving.append((index, path, saver.submit(
                     cv2.imwrite, str(path), kept, [cv2.IMWRITE_JPEG_QUALITY, 92])))
                 timing["saving_frames"] = timing.get("saving_frames", 0.0) + time.perf_counter() - saving_started
+            shot_started = time.perf_counter()
             signature = _shot_signature(frame)
             if previous_signature is not None and cv2.compareHist(
                     previous_signature, signature, cv2.HISTCMP_CORREL) < CUT_CORRELATION:
                 # This sample starts a new shot relative to the one before.
                 cuts.add(keys[0])
             previous_signature = signature
+            timing["shot_check"] = timing.get("shot_check", 0.0) + time.perf_counter() - shot_started
             if not should_continue():
                 break
     finally:
@@ -327,8 +334,7 @@ def _buffer_samples(video_path: str, frames_wanted: list[int], workdir: Path,
             except Exception:                                       # noqa: BLE001
                 pass
         saver.shutdown(wait=True)
-        if timing is not None:
-            timing["saving_frames"] = timing.get("saving_frames", 0.0) + time.perf_counter() - saving_started
+        timing["saving_frames"] = timing.get("saving_frames", 0.0) + time.perf_counter() - saving_started
     return stored, cuts
 
 
@@ -358,11 +364,28 @@ def backtrack(
     frames = sample_frames(requested_start_frame, seed_frame, fps, step)
     if len(frames) < 2 or (seed_frame - requested_start_frame) / max(fps, 1e-6) < MIN_BACKTRACK_SECONDS:
         return Handoff(seed_frame=seed_frame, requested_start_frame=requested_start_frame, frame=seed_frame)
+    # Every part of the pass is timed, and whatever no step claims is "other":
+    # the steps used to add up to about half of the pass on the analysis PC
+    # (admin speed page, 2026-12-16: 47.8 s median, 23.7 s in named steps).
+    timing: dict[str, float] = {}
+
+    def timed(step: str, since: float) -> None:
+        timing[step] = timing.get(step, 0.0) + time.perf_counter() - since
+
+    setup_started = time.perf_counter()
     if workdir is not None:
         # The run's output directory is created by the forward pass, which has
         # not started yet.
         Path(workdir).mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=".backtrack-", dir=str(workdir) if workdir else None))
+    timed("setup", setup_started)
+
+    def report(fraction: float) -> None:
+        if progress is not None:
+            reporting_started = time.perf_counter()
+            progress(fraction)
+            timed("progress", reporting_started)
+
     try:
         total = len(frames)
         prepared = 0
@@ -370,7 +393,6 @@ def backtrack(
         # model in one call (PoseTracker.prepare_detections_batch).
         waiting: list[tuple[int, np.ndarray]] = []
         batch_size = max(1, int(getattr(SETTINGS, "pose_batch_size", 1)))
-        timing: dict[str, float] = {}
 
         def flush() -> None:
             nonlocal prepared
@@ -387,12 +409,13 @@ def backtrack(
             prepared += len(waiting)
             waiting.clear()
             # The model run is most of this pass's time, so progress follows it.
-            if progress is not None:
-                progress(0.9 * prepared / max(1, total))
+            report(0.9 * prepared / max(1, total))
 
         def prepare(index: int, image: np.ndarray) -> None:
             # A copy: the decoder may reuse the buffer for the next sample.
+            copying_started = time.perf_counter()
             waiting.append((index, image.copy() if batch_size > 1 else image))
+            timed("frame_copies", copying_started)
             if len(waiting) >= batch_size:
                 flush()
 
@@ -413,24 +436,30 @@ def backtrack(
                 timing["reading_frames"] = timing.get("reading_frames", 0.0) + time.perf_counter() - reading_started
                 if image is None:
                     return
-                if progress is not None:
-                    progress(0.9 + 0.1 * done / max(1, total))
+                report(0.9 + 0.1 * done / max(1, total))
                 tracking_started = time.perf_counter()
                 people = pose_tracker.track(image, imgsz, frame_index=index)
                 timing["tracking"] = timing.get("tracking", 0.0) + time.perf_counter() - tracking_started
                 yield index, people
 
         def initial(a_box, b_box, people):
+            matching_started = time.perf_counter()
             seed_image = cv2.imread(str(stored[seed_frame]))
-            return find_initial(a_box, b_box, people, seed_image)
+            try:
+                return find_initial(a_box, b_box, people, seed_image)
+            finally:
+                timed("seed_match", matching_started)
 
         handoff = follow_back(sequence(), seed_a_box, seed_b_box, fps, requested_start_frame,
                               find_initial=initial, cuts=cuts)
     finally:
+        cleanup_started = time.perf_counter()
         pose_tracker.reset_tracking()
         shutil.rmtree(scratch, ignore_errors=True)
+        timed("cleanup", cleanup_started)
     handoff.seconds = time.perf_counter() - started
-    handoff.time_split = dict(timing) if "timing" in locals() else {}
+    timing["other"] = max(0.0, handoff.seconds - sum(timing.values()))
+    handoff.time_split = dict(timing)
     LOGGER.info(
         "backtrack seed_frame=%s reached_frame=%s requested_start=%s reason=%s samples=%s seconds=%.2f",
         seed_frame, handoff.frame, requested_start_frame, handoff.reason, handoff.samples, handoff.seconds)
