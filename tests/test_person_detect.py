@@ -315,3 +315,19 @@ def test_the_selection_page_warns_when_one_box_is_much_shorter():
     page = (Path(__file__).resolve().parents[1] / "app" / "templates" / "select.html").read_text(encoding="utf-8")
     assert "function shortBox()" in page and "Math.min(ha,hb)>=.6*Math.max(ha,hb)" in page
     assert "box is much shorter than the other" in page
+
+
+def test_a_weaker_opening_picks_the_earliest_good_view_not_the_best_late_one():
+    """Owner, 2026-12-16: the automatic pick chose 2:06 of a 3:17 video, the
+    follow back lost a fighter there, and the report covered only the end."""
+    from core.person_detect import choose_moment
+
+    def moment(seconds, score):
+        return {"frame_index": int(seconds * 30), "seconds": seconds, "score": score}
+
+    early = [moment(5, 0.3)]                                 # under 60% of the best
+    rest = [moment(20, 0.7), moment(126, 1.0), moment(180, 0.9)]
+    assert choose_moment(early, rest, [])["seconds"] == 20  # was 126
+    # A good enough opening still wins, as before.
+    assert choose_moment([moment(2, 0.6), moment(8, 0.7)], rest, [])["seconds"] == 8
+    assert choose_moment([], [], []) is None
