@@ -54,3 +54,40 @@ def test_each_strip_comes_from_its_own_moment(tmp_path):
             assert abs(float(strip.mean()) - frame * 8) < 6
         assert json.loads(archive.read("info.json"))["stretch"] == [0.5, 2.0]
         assert any(n.startswith("frames/") for n in archive.namelist())
+
+
+def test_an_unmarked_video_is_kept_whole_and_named_after_its_folder(tmp_path):
+    import cv2
+
+    folder = tmp_path / "Athens fight"
+    folder.mkdir()
+    video = folder / "screen recording.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (200, 100))
+    for index in range(20):                         # 2 s
+        writer.write(np.full((100, 200, 3), index * 8, np.uint8))
+    writer.release()
+
+    assert signals.video_name(video) == "Athens_fight-screen_recording"
+    info = signals.export(None, video, tmp_path / "out.zip", every=0.5, with_audio=False)
+    assert info["fight"] == "Athens_fight-screen_recording"
+    assert info["stretch"][0] == 0.0 and info["strips"] == 4     # 0, 0.5, 1.0, 1.5
+
+
+def test_the_command_takes_a_video_alone_or_a_folder_and_a_video(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(signals, "export", lambda folder, video, out, *rest: calls.append((folder, video, out.name))
+                        or {"audio": None, "strips": 0, "whole_frames": []})
+    monkeypatch.setattr(signals, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "logs").mkdir()
+    video = tmp_path / "2" / "fight.mp4"
+    video.parent.mkdir()
+    video.write_bytes(b"x")
+    for name in ("fight-signals-2-fight.zip", "fight-signals-marked.zip"):
+        (tmp_path / "logs" / name).write_bytes(b"")
+    assert signals.main([str(video), "--no-audio"]) == 0
+    marked = tmp_path / "marked"
+    marked.mkdir()
+    assert signals.main([str(marked), str(video), "--no-audio"]) == 2           # no tracks: not a marked fight
+    (marked / "track.jsonl.gz").write_bytes(b"")
+    assert signals.main([str(marked), str(video), "--no-audio"]) == 0
+    assert calls == [(None, video, "fight-signals-2-fight.zip"), (marked, video, "fight-signals-marked.zip")]

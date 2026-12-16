@@ -13,14 +13,21 @@ Two tests of free strike evidence that need nobody to mark anything:
 Both are compared with a person's marks on the same fight before anything is
 built on them. Nothing here changes the analysis or a report.
 
-    python tools/fight_signals.py <fight folder> fight.mp4
-    python tools/fight_signals.py <fight folder> fight.mp4 --every 0.5 --strip 0.2,0.78,0.8,1.0
+Tested on the owner's marked Kick Light fight (2026-12-16): the sound barely
+beats chance, but 11 of 12 judge clicks came within 3 s of a strike the person
+marked for that same fighter. So the scoreboard is now also read on unmarked
+broadcast fights: give just the video and the whole video is kept.
+
+    python tools/fight_signals.py fight.mp4                     the whole video
+    python tools/fight_signals.py <fight folder> fight.mp4      only the marked stretch
+    python tools/fight_signals.py fight.mp4 --every 0.5 --strip 0.2,0.78,0.8,1.0
 
 Writes logs/fight-signals-<fight>.zip: strips/<ms>.jpg (grey, the strip at
 each sample), frames/<ms>.jpg (a few whole frames, smaller, to check where the
-strip is), audio.npz (when the video has sound) and info.json. The fight
+strip is), audio.npz (when the video has sound) and info.json. A marked fight's
 folder (track.jsonl.gz and the marks) only supplies the stretch that was
-marked; it is read, never changed.
+marked; it is read, never changed. Without one the zip is named after the
+video's folder and file name.
 """
 
 from __future__ import annotations
@@ -28,6 +35,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import subprocess
 import sys
 import zipfile
@@ -111,15 +119,25 @@ def _jpeg(image, quality: int) -> bytes:
     return data.tobytes()
 
 
-def export(folder: Path, video: Path, out: Path, every: float = 0.5, strip=STRIP,
+def video_name(video: Path) -> str:
+    """A zip name for an unmarked video: its folder and file name, safe for any file system.
+
+    The owner keeps fights as 1/<file>, 2/<file>, so the folder tells two
+    videos with the same file name apart.
+    """
+    parts = [part for part in (video.parent.name, video.stem) if part]
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", "-".join(parts)).strip("_-")
+    return name[:80] or "video"
+
+
+def export(folder: Path | None, video: Path, out: Path, every: float = 0.5, strip=STRIP,
            with_audio: bool = True) -> dict:
     import cv2
 
     from tools import benchmark_dense_strikes as bench
 
-    start, end = (bench.load_truth(folder)["covered"]
-                  if (folder / "strikes.json").exists() or (folder / bench.HUMAN_LABELS).exists()
-                  else (0.0, float("inf")))
+    marked = folder is not None and ((folder / "strikes.json").exists() or (folder / bench.HUMAN_LABELS).exists())
+    start, end = bench.load_truth(folder)["covered"] if marked else (0.0, float("inf"))
     capture = cv2.VideoCapture(str(video))
     if not capture.isOpened():
         raise RuntimeError(f"cannot open {video}")
@@ -178,7 +196,7 @@ def export(folder: Path, video: Path, out: Path, every: float = 0.5, strip=STRIP
             archive.writestr("audio.npz", buffer.getvalue())
             audio_info = {"rate": AUDIO_RATE, "window_seconds": AUDIO_WINDOW_SECONDS,
                           "windows": int(len(overall)), "seconds": round(len(audio) / AUDIO_RATE, 2)}
-        info = {"fight": folder.name, "video": {"width": width, "height": height, "fps": round(fps, 3),
+        info = {"fight": folder.name if folder is not None else video_name(video), "video": {"width": width, "height": height, "fps": round(fps, 3),
                                                 "seconds": round(duration, 2)},
                 "stretch": [round(float(start), 3), round(end, 3)], "every_seconds": every,
                 "strip": {"fractions": list(strip), "pixels": list(box), "scale": STRIP_SCALE},
@@ -189,26 +207,31 @@ def export(folder: Path, video: Path, out: Path, every: float = 0.5, strip=STRIP
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("folder", type=Path, help="the marked fight's folder (dataset/public/own_fights/<name>)")
-    parser.add_argument("video", type=Path, help="the fight's video")
+    parser.add_argument("paths", type=Path, nargs="+", metavar="[folder] video",
+                        help="the fight's video, after the marked fight's folder (dataset/public/own_fights/<name>) "
+                             "when there is one")
     parser.add_argument("--every", type=float, default=0.5, help="seconds between scoreboard strips (default 0.5)")
     parser.add_argument("--strip", default=",".join(str(v) for v in STRIP),
                         help="where the scoreboard is: left,top,right,bottom as fractions of the picture")
     parser.add_argument("--no-audio", action="store_true")
     args = parser.parse_args(argv)
-    if not (args.folder / "track.jsonl.gz").exists():
-        print(f"No marked fight in {args.folder}.")
+    if len(args.paths) > 2:
+        parser.error("give the video, or the marked fight's folder and then the video")
+    folder, video = (args.paths if len(args.paths) == 2 else (None, args.paths[0]))
+    if folder is not None and not (folder / "track.jsonl.gz").exists():
+        print(f"No marked fight in {folder}.")
         return 2
-    if not args.video.is_file():
-        print(f"Video not found: {args.video}")
+    if not video.is_file():
+        print(f"Video not found: {video}")
         return 2
     strip = tuple(float(v) for v in args.strip.split(","))
     if len(strip) != 4 or not (0 <= strip[0] < strip[2] <= 1 and 0 <= strip[1] < strip[3] <= 1):
         print("--strip needs left,top,right,bottom between 0 and 1.")
         return 2
-    out = PROJECT_ROOT / "logs" / f"fight-signals-{args.folder.name}.zip"
-    print("Reading the video (a minute or two)...", flush=True)
-    info = export(args.folder, args.video, out, args.every, strip, not args.no_audio)
+    name = folder.name if folder is not None else video_name(video)
+    out = PROJECT_ROOT / "logs" / f"fight-signals-{name}.zip"
+    print(f"Reading {video.name} (a minute or two)...", flush=True)
+    info = export(folder, video, out, args.every, strip, not args.no_audio)
     if info["audio"]:
         sound = "sound loudness"
     else:
