@@ -1,0 +1,251 @@
+"""Cut a fight into short clips on contact sheets, for marking strikes without the video (2026-12-16).
+
+Pose skeletons alone do not tell a strike from the movement around it (tested
+2026-12-16 on the owner's 86 hand-marked strikes: a model learned from the
+skeletons did no better than chance). A person watching sees the glove arrive
+and the head snap back. These sheets let Claude watch the same way, frame by
+frame, so it can mark strikes itself - first on the hand-marked fight, to
+measure how often it agrees with the person, and only then on the owner's
+other fights, as training material for a video strike model.
+
+Each row of a sheet is one clip: CLIP_FRAMES frames spread evenly over
+CLIP_SECONDS, cropped around both fighters (their boxes in the fight's track,
+padded), and the rows follow each other in time with no gaps. The first frame
+of a row names the fighters as the track does (A, B) above their boxes. The
+person's marks are never written into the zip: the test is blind.
+
+    python tools/strike_clips.py <fight folder> fight.mp4
+    python tools/strike_clips.py <fight folder> fight.mp4 --start 80 --end 215
+
+Writes logs/strike-clips-<fight>.zip: sheets/s<NNN>.jpg and clips.json (each
+sheet's rows with their start time and their frames' times). Nothing is
+analysed, installed or sent.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import numpy as np
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+CLIP_SECONDS = 0.5
+CLIP_FRAMES = 8              # 16 a second: a punch of about a sixth of a second gets two or three
+ROWS_PER_SHEET = 6
+TILE_WIDTH = 256
+TILE_HEIGHT = 224
+PAD = 0.15                   # of the pair's box size, on every side
+QUALITY = 82
+LABEL_WIDTH = 92
+
+
+def clip_starts(start: float, end: float, seconds: float = CLIP_SECONDS) -> list[float]:
+    """Back-to-back clip start times covering start..end."""
+    if seconds <= 0 or end <= start:
+        return []
+    count = int(np.ceil((end - start) / seconds - 1e-9))
+    return [round(start + i * seconds, 3) for i in range(count)]
+
+
+def frame_times(clip_start: float, frames: int = CLIP_FRAMES, seconds: float = CLIP_SECONDS) -> list[float]:
+    """The times of a clip's frames, evenly spread from its start."""
+    return [round(clip_start + i * seconds / frames, 3) for i in range(frames)]
+
+
+def load_boxes(track: Path) -> tuple[np.ndarray, dict[str, list]]:
+    """The track's times and, per fighter, its box at each (None when unseen)."""
+    times, boxes = [], {"A": [], "B": []}
+    with gzip.open(track, "rt", encoding="utf-8") as handle:
+        for line in handle:
+            record = json.loads(line)
+            times.append(float(record["time_seconds"]))
+            for fighter in "AB":
+                box = ((record.get(f"fighter_{fighter}") or {}).get("observation") or {}).get("box")
+                boxes[fighter].append(None if box is None else [float(v) for v in box])
+    return np.asarray(times), boxes
+
+
+def pair_box(times: np.ndarray, boxes: dict[str, list], start: float, end: float) -> list[float] | None:
+    """The box around both fighters over start..end (from the nearest samples), or None."""
+    if not len(times):
+        return None
+    lo = int(np.searchsorted(times, start - 0.2))
+    hi = int(np.searchsorted(times, end + 0.2))
+    seen = [box for fighter in "AB" for box in boxes[fighter][max(0, lo - 1):hi + 1] if box is not None]
+    if not seen:
+        return None
+    seen = np.asarray(seen)
+    return [float(seen[:, 0].min()), float(seen[:, 1].min()), float(seen[:, 2].max()), float(seen[:, 3].max())]
+
+
+def crop_box(box: list[float] | None, width: int, height: int, aspect: float = TILE_WIDTH / TILE_HEIGHT,
+             pad: float = PAD) -> tuple[int, int, int, int]:
+    """A crop of the tile's shape around box, padded and kept inside the picture; the whole picture without a box."""
+    if box is None:
+        x0, y0, x1, y1 = 0.0, 0.0, float(width), float(height)
+    else:
+        x0, y0, x1, y1 = box
+        w, h = x1 - x0, y1 - y0
+        x0, x1, y0, y1 = x0 - pad * w, x1 + pad * w, y0 - pad * h, y1 + pad * h
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    w, h = x1 - x0, y1 - y0
+    if w / max(h, 1e-6) < aspect:
+        w = h * aspect
+    else:
+        h = w / aspect
+    w, h = min(w, width), min(h, height)
+    x0 = min(max(0.0, cx - w / 2), width - w)
+    y0 = min(max(0.0, cy - h / 2), height - h)
+    return int(round(x0)), int(round(y0)), int(round(x0 + w)), int(round(y0 + h))
+
+
+def nearest_boxes(times: np.ndarray, boxes: dict[str, list], t: float) -> dict[str, list | None]:
+    if not len(times):
+        return {"A": None, "B": None}
+    i = int(np.argmin(np.abs(times - t)))
+    if abs(times[i] - t) > 0.3:
+        return {"A": None, "B": None}
+    return {fighter: boxes[fighter][i] for fighter in "AB"}
+
+
+def read_frames(video: Path, wanted: list[float], lookahead: float = 0.1) -> dict[float, np.ndarray]:
+    """The frame on screen at each wanted time (sorted), reading the video straight through.
+
+    A frame is on screen from its own timestamp until the next one starts, so
+    a wanted time takes the last frame that started at or before it. Only
+    frames within `lookahead` seconds of the next wanted time are decoded.
+    """
+    import cv2
+
+    capture = cv2.VideoCapture(str(video))
+    if not capture.isOpened():
+        raise RuntimeError(f"cannot open {video}")
+    found: dict[float, np.ndarray] = {}
+    previous = None
+    position = 0
+    while position < len(wanted) and capture.grab():
+        now = float(capture.get(cv2.CAP_PROP_POS_MSEC)) / 1000.0
+        while position < len(wanted) and wanted[position] < now:
+            if previous is not None:
+                found[wanted[position]] = previous
+            position += 1
+        previous = None
+        if position < len(wanted) and wanted[position] - now < lookahead:
+            ok, frame = capture.retrieve()
+            previous = frame if ok else None
+    capture.release()
+    # Past the last frame's start: it stays on screen until the video ends.
+    if previous is not None:
+        for t in wanted[position:]:
+            if t - now < lookahead:
+                found[t] = previous
+    return found
+
+
+def _tile(frame: np.ndarray, crop: tuple[int, int, int, int], names: dict | None) -> np.ndarray:
+    import cv2
+
+    x0, y0, x1, y1 = crop
+    part = frame[y0:y1, x0:x1]
+    scale = TILE_WIDTH / max(1, part.shape[1])
+    tile = cv2.resize(part, (TILE_WIDTH, TILE_HEIGHT), interpolation=cv2.INTER_AREA)
+    if names:
+        for fighter, box in names.items():
+            if box is None:
+                continue
+            x = int(((box[0] + box[2]) / 2 - x0) * scale)
+            y = int((box[1] - y0) * scale)
+            if 0 <= x < TILE_WIDTH and -20 < y < TILE_HEIGHT:
+                y = max(14, y - 4)
+                cv2.putText(tile, fighter, (x - 6, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 3)
+                cv2.putText(tile, fighter, (x - 6, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 1)
+    return tile
+
+
+def export(folder: Path, video: Path, out: Path, start: float | None = None, end: float | None = None) -> dict:
+    import cv2
+
+    times, boxes = load_boxes(folder / "track.jsonl.gz")
+    covered = None
+    source = folder / "source.json"
+    if source.exists():
+        covered = json.loads(source.read_text(encoding="utf-8")).get("covered")
+    first = float(start if start is not None else (covered[0] if covered else (times[0] if len(times) else 0.0)))
+    last = float(end if end is not None else (covered[1] if covered else (times[-1] if len(times) else 0.0)))
+    starts = clip_starts(first, last)
+    wanted = sorted({t for s in starts for t in frame_times(s)})
+    print(f"Reading {len(wanted)} frames for {len(starts)} clips...", flush=True)
+    frames = read_frames(video, wanted)
+    if not frames:
+        raise RuntimeError("no frames could be read from the video")
+    height, width = next(iter(frames.values())).shape[:2]
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheets = []
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as archive:
+        for number in range(0, len(starts), ROWS_PER_SHEET):
+            rows, listed = [], []
+            for clip_start in starts[number:number + ROWS_PER_SHEET]:
+                stamps = frame_times(clip_start)
+                crop = crop_box(pair_box(times, boxes, stamps[0], stamps[-1]), width, height)
+                tiles = []
+                for index, t in enumerate(stamps):
+                    frame = frames.get(t)
+                    if frame is None:
+                        tiles.append(np.zeros((TILE_HEIGHT, TILE_WIDTH, 3), np.uint8))
+                        continue
+                    tiles.append(_tile(frame, crop, nearest_boxes(times, boxes, t) if index == 0 else None))
+                label = np.full((TILE_HEIGHT, LABEL_WIDTH, 3), 255, np.uint8)
+                cv2.putText(label, f"{clip_start:.1f}", (6, TILE_HEIGHT // 2 + 8), cv2.FONT_HERSHEY_SIMPLEX,
+                            0.7, (0, 0, 0), 2)
+                row = np.hstack([label] + tiles)
+                rows.append(row)
+                rows.append(np.full((4, row.shape[1], 3), 0, np.uint8))
+                listed.append({"start": clip_start, "frames": stamps})
+            name = f"sheets/s{number // ROWS_PER_SHEET + 1:03d}.jpg"
+            ok, data = cv2.imencode(".jpg", np.vstack(rows[:-1]), [cv2.IMWRITE_JPEG_QUALITY, QUALITY])
+            if not ok:
+                raise RuntimeError("could not encode a sheet")
+            archive.writestr(name, data.tobytes())
+            sheets.append({"sheet": name, "clips": listed})
+        info = {"fight": folder.name, "video": {"width": width, "height": height},
+                "stretch": [round(first, 3), round(last, 3)], "clip_seconds": CLIP_SECONDS,
+                "clip_frames": CLIP_FRAMES, "sheets": sheets}
+        archive.writestr("clips.json", json.dumps(info, indent=1))
+    return {"clips": len(starts), "sheets": len(sheets), "frames_read": len(frames)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    from tools.ai_strike_key import sort_inputs
+
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("inputs", nargs="+", type=Path,
+                        help="the fight's folder (or its export zip from the strike-marks page) and its video")
+    parser.add_argument("--start", type=float, help="first second (default: the marked stretch, else the track)")
+    parser.add_argument("--end", type=float, help="last second")
+    args = parser.parse_args(argv)
+    folder, video = sort_inputs(args.inputs)
+    if folder is None or not (folder / "track.jsonl.gz").exists():
+        print("Give the fight's folder (with track.jsonl.gz) and its video.")
+        return 2
+    if video is None:
+        print("Give the fight's video too.")
+        return 2
+    out = PROJECT_ROOT / "logs" / f"strike-clips-{folder.name}.zip"
+    result = export(folder, video, out, args.start, args.end)
+    print(f"Wrote {out} ({out.stat().st_size / 1e6:.1f} MB): {result['clips']} clips on "
+          f"{result['sheets']} sheets.")
+    print("Send that file in the chat.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
