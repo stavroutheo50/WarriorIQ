@@ -168,6 +168,20 @@ def test_the_benchmark_checks_punches_only_where_the_analysis_does():
     assert not benchmark_dense_strikes._check_applies("MMA")
 
 
+def test_any_sport_checks_a_kickboxing_fight_from_the_given_video(tmp_path, monkeypatch):
+    # A measurement only: --any-sport and --video-file change the benchmark,
+    # never which sports the analysis checks.
+    from core import strike_verifier
+    from tools import benchmark_dense_strikes
+
+    video = tmp_path / "fight.mp4"
+    monkeypatch.setattr(benchmark_dense_strikes, "ANY_SPORT", True)
+    monkeypatch.setattr(benchmark_dense_strikes, "VIDEO_FILE", video)
+    assert benchmark_dense_strikes._check_applies("KICK_LIGHT")
+    assert benchmark_dense_strikes._local_video(tmp_path) == video
+    assert not strike_verifier.applies_to("KICK_LIGHT")
+
+
 def test_the_default_threshold_is_the_one_measured_on_judged_punches():
     from pathlib import Path
 
