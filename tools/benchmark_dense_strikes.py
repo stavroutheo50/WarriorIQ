@@ -32,6 +32,14 @@ video, so they are not replayed. Both only remove or move strikes.
 --video also runs the video punch check (core/strike_verifier.py) as the
 analysis does, for fights with a source.json naming their video. Its features
 are cached beside each fight (features_check.npz), keyed by fighter and time.
+
+    python tools/benchmark_dense_strikes.py --video --any-sport --fight 2ec6d55ac83f_1_s2 --video-file fight.mp4
+
+--any-sport runs the check on fights whose sport the analysis does not run it
+for (it runs on boxing only), to measure whether it would help there before
+it is switched on. --fight scores the named fights only, and --video-file
+gives their video where source.json does not name one. The check's head and
+threshold are the shipped ones; nothing in the analysis changes.
 """
 
 from __future__ import annotations
@@ -176,6 +184,7 @@ def score(events: list, truth: dict) -> dict:
     for fighter in ("A", "B"):
         mine = [s for s in sure_labels if s["fighter"] == fighter]
         result[f"labelled_{fighter}"] = len(mine)
+        result[f"real_{fighter}"] = sum(1 for e, _ in sure_matched if e.fighter == fighter)
         result[f"counted_{fighter}"] = sum(1 for e, _ in sure_matched if e.fighter == fighter) + sum(
             1 for e in unmatched if e.fighter == fighter and e not in unsure_near)
     return result
@@ -211,6 +220,8 @@ def _thrown(track: Path) -> list:
 
 
 HELD_OUT = False
+ANY_SPORT = False
+VIDEO_FILE: Path | None = None
 
 
 def _held_out_head(fight_name: str):
@@ -232,6 +243,8 @@ def _local_video(fight: Path) -> Path:
     only names where to download it, so it is fetched once into
     dataset/public/, which stays out of Git like every other fight video.
     """
+    if VIDEO_FILE is not None:
+        return VIDEO_FILE
     source = json.loads((fight / "source.json").read_text(encoding="utf-8"))
     if "video" in source:
         return PROJECT_ROOT / source["video"]
@@ -287,7 +300,7 @@ def _video_checked(fight: Path, truth: dict) -> list:
 def _check_applies(ruleset: str | None) -> bool:
     from core import strike_verifier
 
-    return strike_verifier.applies_to(ruleset)
+    return ANY_SPORT or strike_verifier.applies_to(ruleset)
 
 
 def _fight_ruleset(fight: Path) -> str | None:
@@ -303,10 +316,12 @@ def _fight_ruleset(fight: Path) -> str | None:
     return json.loads(source.read_text(encoding="utf-8")).get("ruleset")
 
 
-def run(ruleset: str | None, video: bool = False) -> dict:
+def run(ruleset: str | None, video: bool = False, only: list[str] | None = None) -> dict:
     results = {}
     total: dict = {}
     for fight in dense_fights():
+        if only and fight.name not in only:
+            continue
         truth = load_truth(fight)
         # Only where the analysis runs the check (core.strike_verifier.SPORTS).
         if video and (fight / "source.json").exists() and _check_applies(ruleset or _fight_ruleset(fight)):
@@ -329,10 +344,27 @@ def main() -> int:
     parser.add_argument("--video", action="store_true", help="also run the video punch check, as the analysis does")
     parser.add_argument("--held-out", action="store_true",
                         help="with --video: score each fight with a head fitted without its judged punches")
+    parser.add_argument("--any-sport", action="store_true",
+                        help="with --video: run the check whatever the fight's sport, not only where the analysis does")
+    parser.add_argument("--fight", action="append", default=None,
+                        help="score only this fight folder name (repeatable)")
+    parser.add_argument("--video-file", type=Path, default=None,
+                        help="with --video: the video of the fights given with --fight")
     args = parser.parse_args()
-    global HELD_OUT
-    HELD_OUT = args.held_out
-    results = run(args.ruleset, video=args.video)
+    if args.video_file is not None:
+        if not args.fight:
+            parser.error("--video-file needs --fight: it is one fight's video")
+        if not args.video_file.is_file():
+            parser.error(f"video not found: {args.video_file}")
+    global HELD_OUT, ANY_SPORT, VIDEO_FILE
+    HELD_OUT, ANY_SPORT = args.held_out, args.any_sport
+    VIDEO_FILE = None if args.video_file is None else args.video_file.resolve()
+    if args.fight:
+        known = {fight.name for fight in dense_fights()}
+        unknown = [name for name in args.fight if name not in known]
+        if unknown:
+            parser.error(f"no labelled fight named {', '.join(unknown)}")
+    results = run(args.ruleset, video=args.video, only=args.fight)
     if args.json:
         print(json.dumps(results, indent=1))
         return 0
@@ -343,6 +375,14 @@ def main() -> int:
         outcome = f"{row['outcome_right']}/{row['outcome_checked']}"
         print(f"{name:34} {row['labelled']:>8} {row['counted']:>8} {row['real']:>5} {row['false']:>6} "
               f"{row['missed']:>7} {pct(row['precision']):>9} {pct(row['recall']):>7} {outcome:>8}")
+    print()
+    print(f"{'per fighter':34} {'thrown':>8} {'counted':>8} {'real':>5}")
+    for name, row in results.items():
+        if name == "TOTAL":
+            continue
+        for fighter in ("A", "B"):
+            print(f"{name + ' ' + fighter:34} {row[f'labelled_{fighter}']:>8} {row[f'counted_{fighter}']:>8} "
+                  f"{row[f'real_{fighter}']:>5}")
     return 0
 
 
