@@ -21,6 +21,12 @@ the key is not used.
     python tools/ai_strike_key.py strike-marks-<job>.zip fight.mp4            ask (shows the count and cost, asks first)
     python tools/ai_strike_key.py <fight folder> fight.mp4 --dry-run          only draw the first pictures, send nothing
     python tools/ai_strike_key.py <fight folder> --report                     score, using the answers already saved
+    python tools/ai_strike_key.py <fight folder> fight.mp4 --export-pictures  the pictures in a zip, nothing asked
+
+--export-pictures writes the moments' pictures and a list of them into
+logs/strike-moments-<fight>.zip, spread evenly over the fight (--limit of them),
+so they can be judged somewhere the video is not: a few megabytes instead of
+the whole video. The answers come back as ai_key.json for --report.
 
 The fight is the export zip from the admin strike-marks page (it is unpacked
 into dataset/public/own_fights/, which stays out of Git) or such a folder:
@@ -427,6 +433,42 @@ def report(folder: Path) -> list[str]:
     return lines
 
 
+def spread(moments: list[dict], how_many: int) -> list[dict]:
+    """`how_many` of the moments, evenly spaced over the fight, in time order."""
+    if how_many >= len(moments):
+        return list(moments)
+    if how_many <= 0:
+        return []
+    step = len(moments) / how_many
+    return [moments[int(i * step)] for i in range(how_many)]
+
+
+def export_pictures(folder: Path, video: Path, moments: list[dict], how_many: int,
+                    records: list[dict], times: list[float]) -> int:
+    """The chosen moments' pictures and their list, zipped into logs/. Nothing is asked."""
+    import zipfile
+
+    chosen = spread(moments, how_many)
+    print(f"Reading the video for {len(chosen)} moments...", flush=True)
+    frames = read_frames(video, [round(m["t"] + offset, 3) for m in chosen for offset in FRAME_OFFSETS])
+    out = PROJECT_ROOT / "logs" / f"strike-moments-{folder.name}.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    listed = []
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as archive:
+        for number, moment in enumerate(chosen, 1):
+            stamps = [round(moment["t"] + offset, 3) for offset in FRAME_OFFSETS]
+            if any(frames.get(s) is None for s in stamps):
+                continue
+            name = f"m{number:03d}.jpg"
+            archive.writestr(name, moment_picture([frames[s] for s in stamps],
+                                                  [_record_at(records, times, s) for s in stamps]))
+            listed.append({"picture": name, "t": moment["t"]})
+        archive.writestr("moments.json", json.dumps({"fight": folder.name, "moments": listed}, indent=1))
+    print(f"Wrote {out} ({out.stat().st_size / 1e6:.1f} MB, {len(listed)} pictures).")
+    print("Send that file in the chat.")
+    return 0
+
+
 VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"}
 OWN_FIGHTS = PROJECT_ROOT / "dataset" / "public" / "own_fights"
 
@@ -483,6 +525,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="draw the first pictures only; send nothing")
     parser.add_argument("--yes", action="store_true", help="do not ask before sending")
     parser.add_argument("--report", action="store_true", help="only score the answers already saved")
+    parser.add_argument("--export-pictures", action="store_true",
+                        help="write the pictures and their list to a zip in logs/; ask nothing")
     args = parser.parse_args(argv)
 
     try:
@@ -520,7 +564,10 @@ def main(argv: list[str] | None = None) -> int:
         counted = [m for m in counted_moments(events) if span[0] <= m["t"] <= span[1]]
         quiet = quiet_moments(counted, span, int(round(len(counted) * args.quiet_share)))
         key = {"moments": sorted(counted + quiet, key=lambda m: m["t"]), "ruleset": ruleset}
-    todo = [m for m in key["moments"] if not m.get("answer")][: max(0, args.limit)]
+    todo = [m for m in key["moments"] if not m.get("answer")]
+    if args.export_pictures:
+        return export_pictures(folder, args.video, todo, max(0, args.limit), records, times)
+    todo = todo[: max(0, args.limit)]
     print(f"{folder.name}: {len(key['moments'])} moments "
           f"({sum(m['kind'] == 'counted' for m in key['moments'])} counted, "
           f"{sum(m['kind'] == 'quiet' for m in key['moments'])} quiet), {len(todo)} still to ask.")
