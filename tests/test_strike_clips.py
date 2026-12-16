@@ -64,3 +64,32 @@ def test_the_sheets_cover_the_stretch_and_leave_the_marks_out(tmp_path):
         assert "strikes" not in json.dumps(info)
         sheet = cv2.imdecode(np.frombuffer(archive.read("sheets/s001.jpg"), np.uint8), cv2.IMREAD_COLOR)
         assert sheet.shape[1] == clips.LABEL_WIDTH + clips.CLIP_FRAMES * clips.TILE_WIDTH
+
+
+def test_sharp_sheets_show_each_clip_in_two_lines_of_bigger_tiles(tmp_path):
+    import cv2
+
+    fight = tmp_path / "fight"
+    fight.mkdir()
+    with gzip.open(fight / "track.jsonl.gz", "wt") as handle:
+        for i in range(40):
+            handle.write(json.dumps({"time_seconds": i * 0.1,
+                                     "fighter_A": {"observation": {"box": [20, 20, 60, 100]}},
+                                     "fighter_B": {"observation": {"box": [100, 20, 140, 100]}}}) + "\n")
+    video = tmp_path / "v.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (200, 120))
+    for index in range(90):
+        writer.write(np.full((120, 200, 3), index * 2, np.uint8))
+    writer.release()
+
+    result = clips.export(fight, video, tmp_path / "out.zip", start=0.0, end=2.0, layout=clips.SHARP)
+    assert result["clips"] == 4 and result["sheets"] == 2
+    with zipfile.ZipFile(tmp_path / "out.zip") as archive:
+        info = json.loads(archive.read("clips.json"))
+        assert info["clip_frames"] == 12
+        assert len(info["sheets"][0]["clips"][0]["frames"]) == 12
+        sheet = cv2.imdecode(np.frombuffer(archive.read("sheets/s001.jpg"), np.uint8), cv2.IMREAD_COLOR)
+        width, height = clips.SHARP["tile"]
+        assert sheet.shape[1] == clips.LABEL_WIDTH + 6 * width
+        # three clips of two lines each: a thin line between a clip's lines, a thicker one between clips
+        assert sheet.shape[0] == 3 * (2 * height + 2) + 2 * 6
