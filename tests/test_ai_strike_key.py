@@ -132,3 +132,11 @@ def test_local_asks_ollama_on_this_pc_for_the_same_answer_shape(monkeypatch):
     assert sent["body"]["format"] == key.SCHEMA
     assert sent["body"]["messages"][0]["images"] == ["anBlZy1ieXRlcw=="]
     assert result["A"]["threw"] == "yes" and result["B"]["threw"] == "no"
+
+
+def test_exported_moments_are_spread_over_the_whole_fight():
+    moments = [{"t": float(t)} for t in range(100)]
+    chosen = key.spread(moments, 4)
+    assert [m["t"] for m in chosen] == [0.0, 25.0, 50.0, 75.0]
+    assert key.spread(moments[:3], 10) == moments[:3]
+    assert key.spread(moments, 0) == []
