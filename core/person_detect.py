@@ -287,9 +287,9 @@ def pair_score(people: list[dict], height: int) -> tuple[float, tuple[int, int] 
     return best, best_pair
 
 
-# Where the analysis starts is the chosen moment: the fighters are identified
-# there and followed forwards. So an early clear moment beats a slightly
-# clearer late one - a pick at 2:11 would skip the first two minutes.
+# The fighters are identified at the chosen moment and followed backwards to
+# the start, so an early clear moment beats a clearer late one: a pick at 2:11
+# can skip the first two minutes (choose_moment).
 EARLY_WINDOW_SECONDS = 20.0
 EARLY_SHARE = 0.10
 EARLY_ENOUGH = 0.6       # the opening's best, as a share of the whole file's best
@@ -371,19 +371,34 @@ def find_clear_moment(video_path: str | Path, samples: int = 12) -> dict | None:
         rest = _scan(cap, (np.linspace(0.03, 0.97, samples) * (total - 1)).astype(int), fps, relaxed)
         if rest is None:
             return None
-        everywhere = early + rest
-        if not everywhere:
-            # No clear start anywhere: the frame with two people found most
-            # confidently and overlapping least, rather than whatever frame
-            # the upload began on.
-            return max(relaxed, key=lambda m: (m["score"], -m["frame_index"])) if relaxed else None
-        overall = max(m["score"] for m in everywhere)
-        early_best = max((m["score"] for m in early), default=0.0)
-        # Stay at the start unless the start is much the worse view: skipping
-        # the opening is a cost, a muddled first frame is a bigger one.
-        if early and early_best >= EARLY_ENOUGH * overall:
-            return min((m for m in early if m["score"] >= NEAR_BEST * early_best),
-                       key=lambda m: m["frame_index"])
-        return max(everywhere, key=lambda m: m["score"])
+        return choose_moment(early, rest, relaxed)
     finally:
         cap.release()
+
+
+def choose_moment(early: list[dict], rest: list[dict], relaxed: list[dict]) -> dict | None:
+    """Which scanned moment the selection page opens on.
+
+    The analysis follows both fighters backwards from this moment to the start
+    of the video, and stops for good where it loses one of them, so every
+    second after the start is a second that may be left out of the report. A
+    weaker opening used to send the pick to the best view anywhere in the
+    file: on the owner's 3:17 phone video it chose 2:06, the follow back lost
+    a fighter there, and the report covered only 2:06-3:17 (2026-12-16). Now
+    it takes the earliest moment that is a good enough view.
+    """
+    everywhere = early + rest
+    if not everywhere:
+        # No clear start anywhere: the frame with two people found most
+        # confidently and overlapping least, rather than whatever frame
+        # the upload began on.
+        return max(relaxed, key=lambda m: (m["score"], -m["frame_index"])) if relaxed else None
+    overall = max(m["score"] for m in everywhere)
+    early_best = max((m["score"] for m in early), default=0.0)
+    if early and early_best >= EARLY_ENOUGH * overall:
+        return min((m for m in early if m["score"] >= NEAR_BEST * early_best),
+                   key=lambda m: m["frame_index"])
+    # The opening is much the worse view: the earliest moment anywhere that is
+    # good enough, rather than the best one wherever it falls.
+    return min((m for m in everywhere if m["score"] >= EARLY_ENOUGH * overall),
+               key=lambda m: m["frame_index"])
