@@ -99,3 +99,36 @@ def test_dragged_files_are_told_apart_in_any_order(tmp_path):
     folder.mkdir()
     assert key.sort_inputs([video, folder]) == (folder, video)
     assert key.sort_inputs([folder]) == (folder, None)
+
+
+def test_local_is_chosen_by_name_and_needs_no_key(monkeypatch):
+    monkeypatch.setenv("WARRIORIQ_STRIKE_KEY_PROVIDER", "local")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert key.provider() == "local"
+
+
+def test_local_asks_ollama_on_this_pc_for_the_same_answer_shape(monkeypatch):
+    import io
+    import json
+    import urllib.request
+
+    sent = {}
+
+    def fake_urlopen(request, timeout=None):
+        sent["url"] = request.full_url
+        sent["body"] = json.loads(request.data.decode("utf-8"))
+        answer = {"blue": {"threw": "yes", "family": "punch", "confidence": 0.8},
+                  "red": {"threw": "no", "family": "none", "confidence": 0.7},
+                  "outlines_ok": True, "note": ""}
+        return io.BytesIO(json.dumps({"message": {"content": json.dumps(answer)}}).encode("utf-8"))
+
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    monkeypatch.delenv("WARRIORIQ_STRIKE_KEY_MODEL", raising=False)
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    result = key.ask("local", b"jpeg-bytes", "kickboxing (K-1)")
+    assert sent["url"] == "http://localhost:11434/api/chat"
+    assert sent["body"]["model"] == key.LOCAL_MODEL
+    assert sent["body"]["format"] == key.SCHEMA
+    assert sent["body"]["messages"][0]["images"] == ["anBlZy1ieXRlcw=="]
+    assert result["A"]["threw"] == "yes" and result["B"]["threw"] == "no"
