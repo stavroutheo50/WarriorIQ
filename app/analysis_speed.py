@@ -49,6 +49,53 @@ def _backtrack_split(report: dict) -> dict:
     return {}
 
 
+def _before_analysis(report: dict, stages: dict) -> dict | None:
+    """What the "footage check and backward pass" stage held on one fight.
+
+    The stage is everything before the forward pass that counts
+    (core/analyzer.py budget_spent_before), so it holds more than its name:
+    the footage check, the backward pass itself, and - when the fighters were
+    not on the boxes drawn once the forward pass reached the picked frame -
+    the first forward pass, stopped there and started again from the picked
+    frame (analysed span "unverified"; that run keeps no hand-off). Read from
+    what every report already records, so it shows on existing fights.
+    """
+    seconds = float(stages.get("footage_check_and_backward_pass") or 0.0)
+    if seconds <= 0:
+        return None
+    span = (report.get("video") or {}).get("analysed_span") or {}
+    if span.get("excluded_reason") == "unverified":
+        return {"stage": seconds, "restarted": True, "backward": None}
+    tracking = report.get("tracking") or {}
+    handoff = ((tracking.get("identity_seed") or {}).get("backtrack")
+               or span.get("backtrack") or tracking.get("backtrack") or {})
+    spent = handoff.get("seconds_spent") if isinstance(handoff, dict) else None
+    backward = float(spent) if isinstance(spent, (int, float)) else None
+    return {"stage": seconds, "restarted": False, "backward": backward}
+
+
+def _before_summary(runs: list[dict]) -> dict | None:
+    """Medians of _before_analysis over the runs that had the stage at all."""
+    held = [run["before"] for run in runs if run.get("before")]
+    if not held:
+        return None
+
+    def median(values: list[float]) -> float | None:
+        return round(statistics.median(values), 1) if values else None
+
+    restarted = [item["stage"] for item in held if item["restarted"]]
+    followed = [item for item in held if not item["restarted"] and item["backward"] is not None]
+    return {
+        "fights": len(held),
+        "restarted": len(restarted),
+        "restarted_seconds": median(restarted),
+        "followed": len(followed),
+        "followed_seconds": median([item["stage"] for item in followed]),
+        "backward_seconds": median([item["backward"] for item in followed]),
+        "rest_seconds": median([max(0.0, item["stage"] - item["backward"]) for item in followed]),
+    }
+
+
 def summary(outputs: Path, limit: int = 20) -> dict:
     """Median seconds per stage over the newest ``limit`` analysed reports."""
     runs = []
@@ -73,6 +120,7 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         runs.append({"stages": stages, "video": video, "total": total, "compute": performance.get("gpu"),
                      "per_frame": performance.get("frame_pass_breakdown_per_frame") or {},
                      "backtrack": _backtrack_split(report),
+                     "before": _before_analysis(report, stages),
                      # Which pose model ran (a TensorRT .engine or the .pt
                      # checkpoint) and at what size: the frame pass's main cost.
                      "model": re.split(r"[\\/]", str(performance.get("pose_model") or ""))[-1],
@@ -112,6 +160,7 @@ def summary(outputs: Path, limit: int = 20) -> dict:
         # the backward pass, in seconds: where to look once a stage is known.
         "frame_steps_ms": medians("per_frame", 1000.0),
         "backtrack_steps_s": medians("backtrack", 1.0),
+        "before_analysis": _before_summary(runs),
         "compute": sorted({str(run["compute"]) for run in runs if run["compute"]}),
         "models": [{"name": name, "runs": sum(1 for run in runs if run["model"] == name),
                     "engine": name.endswith(".engine")}

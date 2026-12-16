@@ -142,3 +142,35 @@ def test_the_idle_worker_warms_the_search_model():
     source = (Path(__file__).resolve().parents[1] / "worker.py").read_text(encoding="utf-8")
     prepare = source[source.index("def _start_idle_pose_warmup"):source.index("def _keep_machine_awake")]
     assert "warm_focus()" in prepare
+
+
+def test_before_analysis_stage_split_by_what_it_held(tmp_path):
+    """The stage before the forward pass holds the backward pass, the footage
+    check, and on a failed check at the picked frame the first pass that was
+    stopped and redone; the speed page says which (2026-12-16)."""
+    def write(name, stage, report_extra):
+        folder = tmp_path / name
+        folder.mkdir()
+        stages = {key: 0.0 for key in analysis_speed.STAGE_LABELS}
+        stages["footage_check_and_backward_pass"] = stage
+        (folder / "report.json").write_text(json.dumps({
+            "performance": {"stage_seconds": stages, "segment_duration_seconds": 60.0, "analysis_seconds": 90.0},
+            **report_extra}))
+
+    followed = lambda spent: {"tracking": {"identity_seed": {"backtrack": {"seconds_spent": spent}}}}
+    write("a", 30.0, followed(20.0))
+    write("b", 50.0, followed(40.0))
+    write("c", 80.0, {"video": {"analysed_span": {"excluded_reason": "unverified"}}})
+    write("d", 0.0, {})                                   # no picked frame: not counted
+    held = analysis_speed.summary(tmp_path)["before_analysis"]
+    assert held["fights"] == 3
+    assert held["followed"] == 2 and held["followed_seconds"] == 40.0
+    assert held["backward_seconds"] == 30.0 and held["rest_seconds"] == 10.0
+    assert held["restarted"] == 1 and held["restarted_seconds"] == 80.0
+
+
+def test_a_fight_without_a_recorded_hand_off_is_not_split(tmp_path):
+    """Counted in the stage, but with no backward-pass time to set against it."""
+    _write(tmp_path, "a", 120.0, 60.0, 100.0)
+    held = analysis_speed.summary(tmp_path)["before_analysis"]
+    assert held["fights"] == 1 and held["followed"] == 0 and held["restarted"] == 0
