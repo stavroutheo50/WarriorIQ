@@ -17,9 +17,17 @@ person's marks are never written into the zip: the test is blind.
     python tools/strike_clips.py <fight folder> fight.mp4
     python tools/strike_clips.py <fight folder> fight.mp4 --start 80 --end 215
 
-Writes logs/strike-clips-<fight>.zip: sheets/s<NNN>.jpg and clips.json (each
-sheet's rows with their start time and their frames' times). Nothing is
-analysed, installed or sent.
+    python tools/strike_clips.py <fight folder> fight.mp4 --start 80 --sharp
+
+Writes logs/strike-clips-<fight>.zip (with --sharp: strike-clips-<fight>-sharp.zip):
+sheets/s<NNN>.jpg and clips.json (each sheet's rows with their start time and
+their frames' times). Nothing is analysed, installed or sent.
+
+--sharp (added 2026-12-16): the first sheets agreed with the person's marks on
+only about half of the strikes, and named the right fighter only half the time
+in clinches. Sharp sheets show each half second as 12 frames in two lines of 6
+bigger, tighter tiles, 3 clips to a sheet, with no A/B names (they sometimes
+landed on the referee; the kits tell the fighters apart).
 """
 
 from __future__ import annotations
@@ -45,6 +53,12 @@ TILE_HEIGHT = 224
 PAD = 0.15                   # of the pair's box size, on every side
 QUALITY = 82
 LABEL_WIDTH = 92
+
+# The default layout and the --sharp one (see the docstring).
+DEFAULT = {"frames": CLIP_FRAMES, "per_line": CLIP_FRAMES, "clips_per_sheet": ROWS_PER_SHEET,
+           "tile": (TILE_WIDTH, TILE_HEIGHT), "pad": PAD, "quality": QUALITY, "names": True}
+SHARP = {"frames": 12, "per_line": 6, "clips_per_sheet": 3,
+         "tile": (352, 300), "pad": 0.08, "quality": 90, "names": False}
 
 
 def clip_starts(start: float, end: float, seconds: float = CLIP_SECONDS) -> list[float]:
@@ -150,28 +164,35 @@ def read_frames(video: Path, wanted: list[float], lookahead: float = 0.1) -> dic
     return found
 
 
-def _tile(frame: np.ndarray, crop: tuple[int, int, int, int], names: dict | None) -> np.ndarray:
+def _tile(frame: np.ndarray, crop: tuple[int, int, int, int], names: dict | None,
+          size: tuple[int, int] = (TILE_WIDTH, TILE_HEIGHT)) -> np.ndarray:
     import cv2
 
+    tile_width, tile_height = size
     x0, y0, x1, y1 = crop
     part = frame[y0:y1, x0:x1]
-    scale = TILE_WIDTH / max(1, part.shape[1])
-    tile = cv2.resize(part, (TILE_WIDTH, TILE_HEIGHT), interpolation=cv2.INTER_AREA)
+    scale = tile_width / max(1, part.shape[1])
+    tile = cv2.resize(part, (tile_width, tile_height), interpolation=cv2.INTER_AREA)
     if names:
         for fighter, box in names.items():
             if box is None:
                 continue
             x = int(((box[0] + box[2]) / 2 - x0) * scale)
             y = int((box[1] - y0) * scale)
-            if 0 <= x < TILE_WIDTH and -20 < y < TILE_HEIGHT:
+            if 0 <= x < tile_width and -20 < y < tile_height:
                 y = max(14, y - 4)
                 cv2.putText(tile, fighter, (x - 6, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 3)
                 cv2.putText(tile, fighter, (x - 6, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 1)
     return tile
 
 
-def export(folder: Path, video: Path, out: Path, start: float | None = None, end: float | None = None) -> dict:
+def export(folder: Path, video: Path, out: Path, start: float | None = None, end: float | None = None,
+           layout: dict | None = None) -> dict:
     import cv2
+
+    layout = dict(DEFAULT if layout is None else layout)
+    tile_width, tile_height = layout["tile"]
+    per_line = layout["per_line"]
 
     times, boxes = load_boxes(folder / "track.jsonl.gz")
     covered = None
@@ -181,7 +202,7 @@ def export(folder: Path, video: Path, out: Path, start: float | None = None, end
     first = float(start if start is not None else (covered[0] if covered else (times[0] if len(times) else 0.0)))
     last = float(end if end is not None else (covered[1] if covered else (times[-1] if len(times) else 0.0)))
     starts = clip_starts(first, last)
-    wanted = sorted({t for s in starts for t in frame_times(s)})
+    wanted = sorted({t for s in starts for t in frame_times(s, layout["frames"])})
     print(f"Reading {len(wanted)} frames for {len(starts)} clips...", flush=True)
     frames = read_frames(video, wanted)
     if not frames:
@@ -191,34 +212,41 @@ def export(folder: Path, video: Path, out: Path, start: float | None = None, end
     out.parent.mkdir(parents=True, exist_ok=True)
     sheets = []
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as archive:
-        for number in range(0, len(starts), ROWS_PER_SHEET):
+        per_sheet = layout["clips_per_sheet"]
+        for number in range(0, len(starts), per_sheet):
             rows, listed = [], []
-            for clip_start in starts[number:number + ROWS_PER_SHEET]:
-                stamps = frame_times(clip_start)
-                crop = crop_box(pair_box(times, boxes, stamps[0], stamps[-1]), width, height)
+            for clip_start in starts[number:number + per_sheet]:
+                stamps = frame_times(clip_start, layout["frames"])
+                crop = crop_box(pair_box(times, boxes, stamps[0], stamps[-1]), width, height,
+                                aspect=tile_width / tile_height, pad=layout["pad"])
                 tiles = []
                 for index, t in enumerate(stamps):
                     frame = frames.get(t)
                     if frame is None:
-                        tiles.append(np.zeros((TILE_HEIGHT, TILE_WIDTH, 3), np.uint8))
+                        tiles.append(np.zeros((tile_height, tile_width, 3), np.uint8))
                         continue
-                    tiles.append(_tile(frame, crop, nearest_boxes(times, boxes, t) if index == 0 else None))
-                label = np.full((TILE_HEIGHT, LABEL_WIDTH, 3), 255, np.uint8)
-                cv2.putText(label, f"{clip_start:.1f}", (6, TILE_HEIGHT // 2 + 8), cv2.FONT_HERSHEY_SIMPLEX,
-                            0.7, (0, 0, 0), 2)
-                row = np.hstack([label] + tiles)
-                rows.append(row)
-                rows.append(np.full((4, row.shape[1], 3), 0, np.uint8))
+                    names = nearest_boxes(times, boxes, t) if index == 0 and layout["names"] else None
+                    tiles.append(_tile(frame, crop, names, (tile_width, tile_height)))
+                for line in range(0, len(tiles), per_line):
+                    label = np.full((tile_height, LABEL_WIDTH, 3), 255, np.uint8)
+                    cv2.putText(label, f"{stamps[line]:.2f}" if line else f"{clip_start:.1f}",
+                                (6, tile_height // 2 + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6 if line else 0.7,
+                                (0, 0, 0), 2)
+                    part = tiles[line:line + per_line]
+                    part += [np.full_like(tiles[0], 255)] * (per_line - len(part))
+                    row = np.hstack([label] + part)
+                    rows.append(row)
+                    rows.append(np.full((2 if line + per_line < len(tiles) else 6, row.shape[1], 3), 0, np.uint8))
                 listed.append({"start": clip_start, "frames": stamps})
-            name = f"sheets/s{number // ROWS_PER_SHEET + 1:03d}.jpg"
-            ok, data = cv2.imencode(".jpg", np.vstack(rows[:-1]), [cv2.IMWRITE_JPEG_QUALITY, QUALITY])
+            name = f"sheets/s{number // per_sheet + 1:03d}.jpg"
+            ok, data = cv2.imencode(".jpg", np.vstack(rows[:-1]), [cv2.IMWRITE_JPEG_QUALITY, layout["quality"]])
             if not ok:
                 raise RuntimeError("could not encode a sheet")
             archive.writestr(name, data.tobytes())
             sheets.append({"sheet": name, "clips": listed})
         info = {"fight": folder.name, "video": {"width": width, "height": height},
                 "stretch": [round(first, 3), round(last, 3)], "clip_seconds": CLIP_SECONDS,
-                "clip_frames": CLIP_FRAMES, "sheets": sheets}
+                "clip_frames": layout["frames"], "sheets": sheets}
         archive.writestr("clips.json", json.dumps(info, indent=1))
     return {"clips": len(starts), "sheets": len(sheets), "frames_read": len(frames)}
 
@@ -231,6 +259,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="the fight's folder (or its export zip from the strike-marks page) and its video")
     parser.add_argument("--start", type=float, help="first second (default: the marked stretch, else the track)")
     parser.add_argument("--end", type=float, help="last second")
+    parser.add_argument("--sharp", action="store_true",
+                        help="12 frames per clip in bigger, tighter tiles, 3 clips to a sheet, no A/B names")
     args = parser.parse_args(argv)
     folder, video = sort_inputs(args.inputs)
     if folder is None or not (folder / "track.jsonl.gz").exists():
@@ -239,8 +269,9 @@ def main(argv: list[str] | None = None) -> int:
     if video is None:
         print("Give the fight's video too.")
         return 2
-    out = PROJECT_ROOT / "logs" / f"strike-clips-{folder.name}.zip"
-    result = export(folder, video, out, args.start, args.end)
+    suffix = "-sharp" if args.sharp else ""
+    out = PROJECT_ROOT / "logs" / f"strike-clips-{folder.name}{suffix}.zip"
+    result = export(folder, video, out, args.start, args.end, SHARP if args.sharp else None)
     print(f"Wrote {out} ({out.stat().st_size / 1e6:.1f} MB): {result['clips']} clips on "
           f"{result['sheets']} sheets.")
     print("Send that file in the chat.")
