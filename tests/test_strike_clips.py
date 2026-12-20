@@ -93,3 +93,30 @@ def test_sharp_sheets_show_each_clip_in_two_lines_of_bigger_tiles(tmp_path):
         assert sheet.shape[1] == clips.LABEL_WIDTH + 6 * width
         # three clips of two lines each: a thin line between a clip's lines, a thicker one between clips
         assert sheet.shape[0] == 3 * (2 * height + 2) + 2 * 6
+
+
+def test_an_unmarked_analysed_job_gives_sheets_with_its_track(tmp_path):
+    import cv2
+
+    job = tmp_path / "outputs" / "athens_hd"
+    job.mkdir(parents=True)
+    lines = [json.dumps({"time_seconds": i * 0.1,
+                         "fighter_A": {"observation": {"box": [20, 20, 60, 100]}},
+                         "fighter_B": {"observation": {"box": [100, 20, 140, 100]}}}) for i in range(20)]
+    (job / "tracking.jsonl").write_text("\n".join(lines) + "\n")
+    fight = clips.fight_folder_from_job(job, tmp_path / "own_fights")
+    assert fight.name == "athens_hd"
+    with gzip.open(fight / "track.jsonl.gz", "rt") as handle:
+        assert handle.read() == (job / "tracking.jsonl").read_text()
+
+    video = tmp_path / "v.avi"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 20.0, (200, 120))
+    for index in range(40):
+        writer.write(np.full((120, 200, 3), index * 5, np.uint8))
+    writer.release()
+    clips.export(fight, video, tmp_path / "out.zip", start=0.0, end=1.0, layout=clips.SHARP, include_track=True)
+    with zipfile.ZipFile(tmp_path / "out.zip") as archive:
+        assert "track.jsonl.gz" in archive.namelist()
+    clips.export(fight, video, tmp_path / "plain.zip", start=0.0, end=1.0)
+    with zipfile.ZipFile(tmp_path / "plain.zip") as archive:
+        assert "track.jsonl.gz" not in archive.namelist()

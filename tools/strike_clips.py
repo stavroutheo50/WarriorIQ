@@ -186,8 +186,21 @@ def _tile(frame: np.ndarray, crop: tuple[int, int, int, int], names: dict | None
     return tile
 
 
+def fight_folder_from_job(job_dir: Path, dest_root: Path) -> Path:
+    """A fight folder (track.jsonl.gz) made from an analysed job's own tracking.jsonl.
+
+    For a fight nobody has marked: the analysis already tracked it, so its
+    tracking is reused as is and nothing is analysed again.
+    """
+    folder = Path(dest_root) / Path(job_dir).name
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(Path(job_dir) / "tracking.jsonl", "rb") as raw, gzip.open(folder / "track.jsonl.gz", "wb") as packed:
+        packed.write(raw.read())
+    return folder
+
+
 def export(folder: Path, video: Path, out: Path, start: float | None = None, end: float | None = None,
-           layout: dict | None = None) -> dict:
+           layout: dict | None = None, include_track: bool = False) -> dict:
     import cv2
 
     layout = dict(DEFAULT if layout is None else layout)
@@ -248,6 +261,8 @@ def export(folder: Path, video: Path, out: Path, start: float | None = None, end
                 "stretch": [round(first, 3), round(last, 3)], "clip_seconds": CLIP_SECONDS,
                 "clip_frames": layout["frames"], "sheets": sheets}
         archive.writestr("clips.json", json.dumps(info, indent=1))
+        if include_track:
+            archive.write(folder / "track.jsonl.gz", "track.jsonl.gz")
     return {"clips": len(starts), "sheets": len(sheets), "frames_read": len(frames)}
 
 
@@ -261,8 +276,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--end", type=float, help="last second")
     parser.add_argument("--sharp", action="store_true",
                         help="12 frames per clip in bigger, tighter tiles, 3 clips to a sheet, no A/B names")
+    parser.add_argument("--job", help="an analysed job's name in the outputs folder: use its tracking "
+                                      "(for a fight that has no marks)")
+    parser.add_argument("--include-track", action="store_true",
+                        help="put the fight's track.jsonl.gz in the zip too, so the sheets can be scored")
     args = parser.parse_args(argv)
     folder, video = sort_inputs(args.inputs)
+    if args.job:
+        from core.config import OUTPUTS
+
+        job_dir = OUTPUTS / args.job
+        if not (job_dir / "tracking.jsonl").exists():
+            near = sorted(p.name for p in OUTPUTS.glob("*") if args.job.split("_")[0].lower() in p.name.lower())
+            print(f"No analysed job named {args.job} with a tracking.jsonl in {OUTPUTS}."
+                  + (f" Similar names: {', '.join(near)}" if near else ""))
+            return 2
+        folder = fight_folder_from_job(job_dir, PROJECT_ROOT / "dataset" / "public" / "own_fights")
     if folder is None or not (folder / "track.jsonl.gz").exists():
         print("Give the fight's folder (with track.jsonl.gz) and its video.")
         return 2
@@ -271,7 +300,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     suffix = "-sharp" if args.sharp else ""
     out = PROJECT_ROOT / "logs" / f"strike-clips-{folder.name}{suffix}.zip"
-    result = export(folder, video, out, args.start, args.end, SHARP if args.sharp else None)
+    result = export(folder, video, out, args.start, args.end, SHARP if args.sharp else None,
+                    include_track=args.include_track)
     print(f"Wrote {out} ({out.stat().st_size / 1e6:.1f} MB): {result['clips']} clips on "
           f"{result['sheets']} sheets.")
     print("Send that file in the chat.")
