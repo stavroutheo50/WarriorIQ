@@ -72,3 +72,75 @@ def test_wrong_codes_count_down_and_lock(verification_on):
 def test_signed_out_people_are_sent_to_sign_in():
     response = BrowserClient(web.app).get("/verify-email/code", follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"].startswith("/login")
+
+
+def _signed_up(client):
+    """A new account whose code email was sent; its address."""
+    address = f"fix-{uuid.uuid4().hex[:8]}@example.com"
+    with patch.object(web, "send_transactional_email", lambda to, subject, body: True):
+        client.post("/signup", data={"email": address, "next_path": "/analyze", **SIGNUP}, follow_redirects=False)
+    return address
+
+
+def test_the_code_page_shows_the_whole_address_and_a_way_to_fix_it(verification_on):
+    client = BrowserClient(web.app)
+    address = _signed_up(client)
+    page = client.get("/verify-email/code").text
+    assert f"<strong>{address}</strong>" in page and 'action="/verify-email/code/email"' in page
+
+
+def test_a_code_that_cannot_be_sent_says_the_address_is_probably_wrong(verification_on):
+    client = BrowserClient(web.app)
+    _signed_up(client)
+    token = _csrf(client, "/verify-email/code")
+    with patch.object(web, "send_transactional_email", lambda to, subject, body: False):
+        page = client.post("/verify-email/code/resend", data={"next": "/analyze", "csrf_token": token})
+    assert page.status_code == 502
+    assert "You have probably entered the wrong email address" in page.text
+    assert "<details class=\"code-fix-email\" open>" in page.text
+
+
+def test_a_bounced_address_is_flagged_on_the_code_page(verification_on):
+    client = BrowserClient(web.app)
+    address = _signed_up(client)
+    web.record_email_bounce(address, "invalid", "550 5.1.1 user unknown")
+    page = client.get("/verify-email/code").text
+    assert "Our email to this address did not arrive" in page and "probably entered the wrong email" in page
+
+
+def test_a_mistyped_address_is_fixed_and_the_new_code_goes_there(verification_on):
+    client = BrowserClient(web.app)
+    old = _signed_up(client)
+    new = f"right-{uuid.uuid4().hex[:8]}@example.com"
+    token = _csrf(client, "/verify-email/code")
+    refused = client.post("/verify-email/code/email", data={"new_email": new, "reauth_password": "wrong-password",
+                                                           "next": "/analyze", "csrf_token": token})
+    assert refused.status_code == 400 and "password was not right" in refused.text
+    assert web.get_account_by_email(old) and not web.get_account_by_email(new)
+    sent = []
+    with patch.object(web, "send_transactional_email",
+                      lambda to, subject, body: sent.append((to, subject)) or True):
+        done = client.post("/verify-email/code/email", data={"new_email": new.upper(), "next": "/analyze",
+                                                            "reauth_password": SIGNUP["password"], "csrf_token": token})
+    assert done.status_code == 200 and f"Your address is now {new}" in done.text
+    assert sent and sent[0][0] == new
+    assert web.get_account_by_email(new) and not web.get_account_by_email(old)
+    code = re.match(r"(\d{6})", sent[0][1]).group(1)
+    confirmed = client.post("/verify-email/code", data={"code": code, "next": "/analyze", "csrf_token": token},
+                            follow_redirects=False)
+    assert confirmed.status_code == 303 and web.get_account_by_email(new)["email_verified_at"]
+
+
+def test_an_address_in_use_or_a_confirmed_account_cannot_be_moved(verification_on):
+    other = BrowserClient(web.app)
+    taken = _signed_up(other)
+    client = BrowserClient(web.app)
+    mine = _signed_up(client)
+    token = _csrf(client, "/verify-email/code")
+    page = client.post("/verify-email/code/email", data={"new_email": taken, "reauth_password": SIGNUP["password"],
+                                                        "next": "/analyze", "csrf_token": token})
+    assert page.status_code == 400 and "cannot be used" in page.text
+    assert web.get_account_by_email(mine) and web.get_account_by_email(taken)
+    confirmed = web.get_account_by_email(mine)
+    web.mark_email_verified(int(confirmed["id"]))
+    assert not web.correct_unverified_email(int(confirmed["id"]), f"x-{uuid.uuid4().hex[:6]}@example.com")
