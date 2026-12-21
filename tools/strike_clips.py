@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -266,12 +267,114 @@ def export(folder: Path, video: Path, out: Path, start: float | None = None, end
     return {"clips": len(starts), "sheets": len(sheets), "frames_read": len(frames)}
 
 
+VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".wmv"}
+SKIP_DIRS = {"outputs", "logs", "dataset", ".venv", "venv", "node_modules", ".git", "AppData", "__pycache__"}
+
+
+def track_needs(track_path: Path) -> dict:
+    """What the analysed video must have been: frame rate, length and at least this size."""
+    times, boxes = [], []
+    rate = None
+    with open(track_path, encoding="utf-8") as handle:
+        for line in handle:
+            record = json.loads(line)
+            times.append(float(record["time_seconds"]))
+            if rate is None and record.get("source_frame") and float(record["time_seconds"]) > 1:
+                rate = float(record["source_frame"]) / float(record["time_seconds"])
+            for fighter in "AB":
+                box = ((record.get(f"fighter_{fighter}") or {}).get("observation") or {}).get("box")
+                if box:
+                    boxes.append(box)
+    edge = np.asarray(boxes, dtype=float) if boxes else np.zeros((1, 4))
+    return {"last": max(times) if times else 0.0, "fps": rate,
+            "min_width": float(edge[:, 2].max()), "min_height": float(edge[:, 3].max())}
+
+
+def video_matches(path: Path, needs: dict) -> dict | None:
+    """The video's size, rate and length when it can be the analysed one, else None."""
+    import cv2
+
+    capture = cv2.VideoCapture(str(path))
+    try:
+        if not capture.isOpened():
+            return None
+        width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        fps = float(capture.get(cv2.CAP_PROP_FPS) or 0)
+        frames = float(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    finally:
+        capture.release()
+    seconds = frames / fps if fps > 0 else 0.0
+    if width + 2 < needs["min_width"] or height + 2 < needs["min_height"] or seconds + 1 < needs["last"]:
+        return None
+    if needs.get("fps") and fps and abs(fps - needs["fps"]) > max(0.6, 0.03 * fps):
+        return None
+    return {"width": width, "height": height, "fps": round(fps, 2), "seconds": round(seconds, 1)}
+
+
+def video_places(job_dir: Path) -> list[Path]:
+    """Where an analysed job's video may be: what its session names, the uploads
+    folder, the WarriorIQ folder, and the usual Windows folders."""
+    from core.config import UPLOADS
+
+    named = []
+    session = Path(job_dir) / "analysis-session.json"
+    if session.exists():
+        try:
+            text = session.read_text(encoding="utf-8")
+            named += [Path(v) for v in re.findall(r'"(?:video_path|original_path)"\s*:\s*"([^"]+)"', text)]
+        except OSError:
+            pass
+    home = Path.home()
+    roots = [Path(UPLOADS), PROJECT_ROOT] + [home / name for name in
+                                             ("Videos", "Downloads", "Desktop", "Documents", "Pictures", "OneDrive")]
+    return named + [root for root in roots if root.exists()]
+
+
+def find_job_video(job_dir: Path, *, max_depth: int = 4) -> tuple[Path | None, list[tuple[Path, dict]]]:
+    """The video an analysed job was made from: the best match and every match."""
+    needs = track_needs(Path(job_dir) / "tracking.jsonl")
+    seen, matches = set(), []
+
+    def consider(path: Path) -> None:
+        key = str(path).lower()
+        if key in seen or path.suffix.lower() not in VIDEO_SUFFIXES or not path.is_file():
+            return
+        seen.add(key)
+        info = video_matches(path, needs)
+        if info:
+            matches.append((path, info))
+
+    def walk(folder: Path, depth: int) -> None:
+        try:
+            entries = list(folder.iterdir())
+        except OSError:
+            return
+        for entry in entries:
+            if entry.is_dir():
+                if depth < max_depth and entry.name not in SKIP_DIRS and not entry.name.startswith("."):
+                    walk(entry, depth + 1)
+            else:
+                consider(entry)
+
+    for place in video_places(job_dir):
+        if place.is_file():
+            consider(place)
+        elif place.is_dir():
+            walk(place, 0)
+    name = Path(job_dir).name.split("_")[0].lower()
+    # The closest size first (the analysed copy, not a bigger or smaller one), then a name like the job's.
+    matches.sort(key=lambda item: (item[1]["width"] - needs["min_width"], name not in item[0].name.lower()))
+    return (matches[0][0] if matches else None), matches
+
+
 def main(argv: list[str] | None = None) -> int:
     from tools.ai_strike_key import sort_inputs
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("inputs", nargs="+", type=Path,
-                        help="the fight's folder (or its export zip from the strike-marks page) and its video")
+    parser.add_argument("inputs", nargs="*", type=Path,
+                        help="the fight's folder (or its export zip from the strike-marks page) and its video; "
+                             "with --job the video is looked for when it is not given")
     parser.add_argument("--start", type=float, help="first second (default: the marked stretch, else the track)")
     parser.add_argument("--end", type=float, help="last second")
     parser.add_argument("--sharp", action="store_true",
@@ -295,6 +398,19 @@ def main(argv: list[str] | None = None) -> int:
     if folder is None or not (folder / "track.jsonl.gz").exists():
         print("Give the fight's folder (with track.jsonl.gz) and its video.")
         return 2
+    if video is None and args.job:
+        # Owner, 2026-12-21: "Where is the Athens fight? I cannot find the file."
+        print("Looking for the video this job was analysed from (this can take a minute)...")
+        video, matches = find_job_video(OUTPUTS / args.job)
+        for path, info in matches:
+            print(f"  found {path} ({info['width']}x{info['height']}, {info['fps']} fps, {info['seconds']} s)")
+        if video is None:
+            needs = track_needs(OUTPUTS / args.job / "tracking.jsonl")
+            print(f"No video on this PC matches job {args.job}: it needs at least "
+                  f"{needs['min_width']:.0f}x{needs['min_height']:.0f}, about {needs['fps'] or 0:.0f} fps, "
+                  f"{needs['last']:.0f} s or longer. Drag the video onto the .bat if it is somewhere else.")
+            return 2
+        print(f"Using {video}")
     if video is None:
         print("Give the fight's video too.")
         return 2

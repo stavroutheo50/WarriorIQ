@@ -120,3 +120,33 @@ def test_an_unmarked_analysed_job_gives_sheets_with_its_track(tmp_path):
     clips.export(fight, video, tmp_path / "plain.zip", start=0.0, end=1.0)
     with zipfile.ZipFile(tmp_path / "plain.zip") as archive:
         assert "track.jsonl.gz" not in archive.namelist()
+
+
+def test_the_video_a_job_was_analysed_from_is_found_on_the_pc(tmp_path, monkeypatch):
+    """Owner, 2026-12-21: "Where is the Athens fight? I cannot find the file." A small
+    phone copy and a too-short clip are passed over; the analysed size is picked."""
+    import cv2
+
+    job = tmp_path / "outputs" / "athens_hd"
+    job.mkdir(parents=True)
+    lines = [json.dumps({"source_frame": i * 2, "time_seconds": i * 0.1,
+                         "fighter_A": {"observation": {"box": [20, 20, 60, 100]}},
+                         "fighter_B": {"observation": {"box": [100, 20, 190, 110]}}}) for i in range(1, 20)]
+    (job / "tracking.jsonl").write_text("\n".join(lines) + "\n")
+
+    def write(path, size, frames, fps=20.0):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, size)
+        for _ in range(frames):
+            writer.write(np.zeros((size[1], size[0], 3), np.uint8))
+        writer.release()
+
+    videos = tmp_path / "Videos"
+    write(videos / "phone copy.avi", (100, 60), 40)            # too small for the boxes
+    write(videos / "short.avi", (200, 120), 10)                # ends before the track
+    write(videos / "other rate.avi", (200, 120), 400, fps=50.0)
+    write(videos / "Fights" / "Athens HD.avi", (200, 120), 40)
+    monkeypatch.setattr(clips, "video_places", lambda job_dir: [videos])
+    best, matches = clips.find_job_video(job)
+    assert best == videos / "Fights" / "Athens HD.avi"
+    assert [path for path, _ in matches] == [best]
