@@ -117,7 +117,8 @@ from core.coaching import MIN_EFFECT as COACHING_MIN_EFFECT
 from core.coaching import BACKING_MIN_SECONDS, CIRCLING_LINE, PACE_FADE_LINE
 from core.bounces import check_mailboxes as check_bounce_mailboxes
 from core import referrals
-from core.db import (last_security_event_at, points_since, record_email_bounce, referral_inviter_ids,
+from core.db import (correct_unverified_email, last_security_event_at, points_since, record_email_bounce,
+                     referral_inviter_ids,
                      referred_accounts, set_referred_by)
 from core.drills import (EXPERIENCE, STANCES, TRAINS_WITH, clean_setup, drill_progress, drill_steps, personalize)
 from core.guard import reconcile_report_guard
@@ -4935,11 +4936,34 @@ def _after_code(next_path: str) -> str:
     return destination
 
 
+def _reload_account(request: Request, account: dict) -> dict:
+    """The account as stored now, also for the page banner (base.html)."""
+    stored = get_account(int(account["id"])) or {}
+    fresh = {**account, **{key: stored.get(key) for key in ("email", "email_verified_at", "email_bounce_kind")
+                           if key in stored}}
+    request.state.account = fresh
+    return fresh
+
+
+# Said when a code cannot reach the address (owner, 2026-12-21: a new account
+# typed its address wrong, tried twice, never got a code and was lost).
+WRONG_EMAIL_HINT = "You have probably entered the wrong email address. Check it below and fix it if it is wrong."
+
+
 def _code_page(request: Request, account: dict, next_path: str, *, error: str = "", message: str = "",
-               status_code: int = 200):
+               status_code: int = 200, email_error: str = ""):
+    # The whole address, not masked: a typo in the hidden part could never be
+    # seen. The page is only shown to the signed-in owner of the account.
+    bounce = account.get("email_bounce_kind")
+    if not error and bounce in {"invalid", "blocked"}:
+        error = (f"Our email to this address did not arrive. {WRONG_EMAIL_HINT}" if bounce == "invalid" else
+                 "Your email provider refused our email. Check the address below, or use a different one.")
     return templates.TemplateResponse(request=request, name="verify_code.html", status_code=status_code, context={
-        "request": request, "masked_email": _masked_email(str(account.get("email") or "")),
+        "request": request, "email": str(account.get("email") or ""),
         "next_path": _safe_next(next_path or "/analyze"), "error": error, "message": message,
+        "email_error": email_error, "fix_open": bool(email_error) or bounce in {"invalid", "blocked"}
+                                                or WRONG_EMAIL_HINT in error,
+        "has_password": bool((get_account(int(account["id"])) or {}).get("password_login_enabled", 1)),
         "attempts_left": code_attempts_left(int(account["id"]))})
 
 
@@ -5009,8 +5033,56 @@ def verify_code_resend(request: Request, next: str = Form("/analyze")):
     delivered = _send_verification_email(request, account)
     record_security_event("email_verification_resent", account_id=int(account["id"]),
                           metadata={"email_delivery": "sent" if delivered else "unavailable", "via": "code_page"})
+    account = _reload_account(request, account)   # a refusal while sending is recorded on the account
+    if not delivered:
+        return _code_page(request, account, next, status_code=502,
+                          error=f"We could not send a code to {account.get('email')}. {WRONG_EMAIL_HINT}")
     return _code_page(request, account, next,
-                      message="A new code is on its way. Use the newest email: it replaces the old code.")
+                      message="A new code is on its way. Use the newest email: it replaces the old code. "
+                              "Still nothing after a few minutes? You have probably entered the wrong email "
+                              "address - check it below.")
+
+
+@app.post("/verify-email/code/email", response_class=HTMLResponse, dependencies=[Depends(require_csrf)])
+def verify_code_fix_email(request: Request, new_email: str = Form(""), reauth_password: str = Form(""),
+                          next: str = Form("/analyze")):
+    """Correct a mistyped address from the code page, and send the code there.
+
+    Only for an account that has never confirmed an address; the password is
+    asked so a borrowed signed-in browser cannot move the account elsewhere.
+    """
+    _enforce_rate_limit(request, "email-verification", 5, 3600)
+    account = _account(request)
+    if account is None:
+        return RedirectResponse("/login", status_code=303)
+    if account.get("email_verified_at"):
+        return RedirectResponse(_after_code(next), status_code=303)
+    email = normalize_email(new_email)
+    problem = ""
+    if not valid_email(email):
+        problem = "Enter your email address, like name@example.com."
+    elif email_typo_suggestion(email):
+        problem = f"Did you mean {email_typo_suggestion(email)}? Check the address."
+    elif email == normalize_email(account.get("email") or ""):
+        problem = "That is the address the code was sent to. Check each letter, or send a new code."
+    elif (get_account(int(account["id"])) or {}).get("password_login_enabled", 1) and \
+            not _current_password_ok(int(account["id"]), reauth_password):
+        problem = "Your password was not right. Nothing was changed."
+    elif not correct_unverified_email(int(account["id"]), email):
+        problem = "That email address cannot be used. Choose another one."
+    if problem:
+        record_security_event("email_correction_refused", account_id=int(account["id"]))
+        return _code_page(request, account, next, email_error=problem, status_code=400)
+    record_security_event("email_corrected_before_confirming", account_id=int(account["id"]))
+    account = _reload_account(request, account)
+    delivered = _send_verification_email(request, account)
+    record_security_event("email_verification_requested", account_id=int(account["id"]),
+                          metadata={"email_delivery": "sent" if delivered else "unavailable", "via": "email_fix"})
+    account = _reload_account(request, account)
+    if not delivered:
+        return _code_page(request, account, next, status_code=502,
+                          error=f"We could not send a code to {email} either. {WRONG_EMAIL_HINT}")
+    return _code_page(request, account, next, message=f"Your address is now {email}. A new code is on its way there.")
 
 
 @app.get("/verify-email/{token}")

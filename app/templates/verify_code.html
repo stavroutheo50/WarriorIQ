@@ -11,7 +11,7 @@
   <section class="hero-card auth-card">
     <h2>Enter your code</h2>
     {#- In the card, not beside it: on a phone the side text is hidden, and this is the sentence that says what to do. -#}
-    <p class="code-sent">We just sent a 6-digit code to <strong>{{ masked_email }}</strong>. It is in the email's subject line, so you may see it in the notification without opening the email.</p>
+    <p class="code-sent">{% if fix_open %}Your 6-digit code goes to <strong>{{ email }}</strong>.{% else %}We just sent a 6-digit code to <strong>{{ email }}</strong>. It is in the email's subject line, so you may see it in the notification without opening the email.{% endif %}</p>
     {% if error %}<div class="notice bad-notice" role="alert">{{ error }}</div>{% endif %}
     {% if message %}<div class="notice" role="status">{{ message }}</div>{% endif %}
     <form method="post" action="/verify-email/code" class="code-form" data-code-form>
@@ -28,7 +28,22 @@
       <input type="hidden" name="next" value="{{ next_path }}">
       <button class="btn secondary" type="submit">Send a new code</button>
     </form>
-    <p class="small code-skip"><a class="text-link" href="/verify-email/code/skip?next={{ next_path|urlencode }}">Skip for now</a> &middot; <a class="text-link" href="/settings/privacy#security">Wrong email address?</a></p>
+    {#- A mistyped address is fixed here, not in Settings (owner, 2026-12-21: a new
+        account typed it wrong, never got a code, and was lost). -#}
+    <details class="code-fix-email"{% if fix_open %} open{% endif %}>
+      <summary>Is {{ email }} wrong? Fix it</summary>
+      {% if email_error %}<div class="notice bad-notice" role="alert">{{ email_error }}</div>{% endif %}
+      <form method="post" action="/verify-email/code/email" class="stack-form">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+        <input type="hidden" name="next" value="{{ next_path }}">
+        <label for="fixEmail">Your correct email address</label>
+        <input id="fixEmail" name="new_email" type="email" autocomplete="email" required value="{{ email }}">
+        {% if has_password %}<label for="fixPassword">Your WarriorIQ password</label>
+        <input id="fixPassword" name="reauth_password" type="password" autocomplete="current-password" required>{% endif %}
+        <button class="btn secondary" type="submit">Save and send the code there</button>
+      </form>
+    </details>
+    <p class="small code-skip"><a class="text-link" href="/verify-email/code/skip?next={{ next_path|urlencode }}">Skip for now</a></p>
   </section>
 </section>
 <script nonce="{{ request.state.csp_nonce }}">

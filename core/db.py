@@ -1337,6 +1337,30 @@ def clear_email_bounce(account_id: int) -> None:
                     "WHERE id=?", (int(account_id),))
 
 
+def correct_unverified_email(account_id: int, new_email: str) -> bool:
+    """Put right a mistyped address on an account that has never confirmed one.
+
+    Owner, 2026-12-21: a new account typed its address wrong, never got the
+    code, and was lost. Nothing is taken from anyone: the old address was never
+    confirmed, and the new one is confirmed only by the code sent to it. False
+    when the account is already confirmed or the address belongs to another account.
+    """
+    init_db()
+    address = str(new_email or "").strip().lower()
+    with connection() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if con.execute("SELECT 1 FROM accounts WHERE email=? AND id<>?", (address, int(account_id))).fetchone():
+            return False
+        changed = con.execute(
+            "UPDATE accounts SET email=?,email_bounce_kind=NULL,email_bounce_at=NULL,email_bounce_detail=NULL "
+            "WHERE id=? AND email_verified_at IS NULL", (address, int(account_id)))
+        if changed.rowcount != 1:
+            return False
+        # Codes and links sent to the wrong address stop working.
+        con.execute("DELETE FROM email_verification_tokens WHERE account_id=?", (int(account_id),))
+    return True
+
+
 def get_account_for_oauth_identity(provider: str, subject: str) -> dict | None:
     init_db()
     with connection() as con:
