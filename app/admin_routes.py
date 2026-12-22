@@ -584,6 +584,19 @@ def admin_strike_marks_export(request: Request, job_id: str):
         "Cache-Control": "private, no-store"})
 
 
+@app.get("/admin/strike-marks/{job_id}/track.zip", include_in_schema=False)
+def admin_strike_marks_track(request: Request, job_id: str):
+    """One of the admin's own fights' pose track, for strike-clip sheets on the PC (2026-12-22)."""
+    item = _marking_fight(request, job_id)
+    job = m.get_job(job_id) or {}
+    data = strike_marks.track_zip(item["tracking"].parent, job_id, item["fight"].get("ruleset"),
+                                  job.get("original_name") or item["fight"].get("original_name"),
+                                  job.get("source_video_sha256"))
+    return Response(content=data, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="strike-track-{job_id}.zip"',
+        "Cache-Control": "private, no-store"})
+
+
 @app.post("/admin/analysis-pause", dependencies=[Depends(m.require_csrf)])
 def admin_analysis_pause(request: Request, action: str = Form(...), back_on: str = Form("")):
     """Switch the "analysis paused" notice on (optionally with the day it is back) or off."""

@@ -181,3 +181,23 @@ def export_zip(directory: Path, job_id: str, ruleset: str | None) -> bytes:
                 {"job_id": job_id, "ruleset": ruleset, "source": "admin_strike_marks",
                  "covered": session["covered"]}, indent=1))
     return buffer.getvalue()
+
+
+def track_zip(directory: Path, job_id: str, ruleset: str | None, video_name: str | None,
+              video_sha256: str | None) -> bytes:
+    """The fight's pose track alone, as dataset/public/own_fights/<job>/, zipped (2026-12-22).
+
+    For a fight with no marks: the analysis PC deletes its copy of the track
+    once the website has it, so the strike-clip sheets for an answer key
+    (tools/strike_clips.py) need it from here. source.json names the video and
+    its SHA-256, so the PC pairs the track with that exact file and no other.
+    """
+    directory = Path(directory)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(f"own_fights/{job_id}/track.jsonl.gz",
+                         gzip.compress((directory / "tracking.jsonl").read_bytes(), mtime=0))
+        archive.writestr(f"own_fights/{job_id}/source.json", json.dumps(
+            {"job_id": job_id, "ruleset": ruleset, "source": "admin_track", "video": video_name or "",
+             "source_video_sha256": video_sha256 or ""}, indent=1))
+    return buffer.getvalue()

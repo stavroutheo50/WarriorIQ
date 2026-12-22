@@ -11,7 +11,7 @@
 <section class="card admin-section" aria-labelledby="marksFightsTitle">
   <div class="eyebrow">Your fights</div><h2 id="marksFightsTitle">Pick a fight to mark</h2>
   {% if fights %}
-  <ul class="list-clean strike-marks-fights">{% for item in fights %}<li><div><strong>{{ item.original_name }}</strong><span class="small muted">{{ item.created_at[:10] }} · {{ item.ruleset }} · {% if item.sessions %}{{ item.marks }} strike{{ '' if item.marks == 1 else 's' }} marked in {{ item.watched_seconds|round(0)|int }} s{% else %}nothing marked yet{% endif %}</span></div><a class="btn secondary" href="/admin/strike-marks/{{ item.job_id }}">Mark strikes</a></li>{% endfor %}</ul>
+  <ul class="list-clean strike-marks-fights">{% for item in fights %}<li><div><strong>{{ item.original_name }}</strong><span class="small muted">{{ item.created_at[:10] }} · {{ item.ruleset }} · {% if item.sessions %}{{ item.marks }} strike{{ '' if item.marks == 1 else 's' }} marked in {{ item.watched_seconds|round(0)|int }} s{% else %}nothing marked yet{% endif %}</span></div><span><a class="btn secondary" href="/admin/strike-marks/{{ item.job_id }}">Mark strikes</a> <a class="btn secondary" href="/admin/strike-marks/{{ item.job_id }}/track.zip" title="For more-fights-clips.bat on the analysis PC: save it in Downloads">Download track</a></span></li>{% endfor %}</ul>
   {% else %}<p>Fights come only from your own finished fights whose video is still stored. Analyse one of your fights first.</p>{% endif %}
 </section>
 {% else %}
