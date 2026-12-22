@@ -119,7 +119,7 @@ def test_the_admin_marks_saves_and_downloads_their_own_fight(admin):
 
 def test_only_admins_and_only_their_own_fights(admin):
     client, _mine, theirs, other, _folder = admin
-    for path in ("", "/who.jpg", "/export.zip"):
+    for path in ("", "/who.jpg", "/export.zip", "/track.zip"):
         assert client.get(f"/admin/strike-marks/{theirs}{path}").status_code == 404
     assert client.post(f"/admin/strike-marks/{theirs}", json=_session()).status_code == 404
     stranger = BrowserClient(web.app)
@@ -127,3 +127,19 @@ def test_only_admins_and_only_their_own_fights(admin):
     assert stranger.get("/admin/strike-marks").status_code == 404
     assert stranger.get(f"/admin/strike-marks/{theirs}").status_code == 404
     stranger.close()
+
+
+def test_an_unmarked_fight_track_downloads_with_its_video_name(admin):
+    """2026-12-22: the PC deletes its copy of a track once the website has it."""
+    import io
+    import zipfile
+
+    client, mine, _theirs, _other, folder = admin
+    assert f"/admin/strike-marks/{mine}/track.zip" in client.get("/admin/strike-marks").text
+    download = client.get(f"/admin/strike-marks/{mine}/track.zip")
+    assert download.status_code == 200 and f"strike-track-{mine}.zip" in download.headers["content-disposition"]
+    archive = zipfile.ZipFile(io.BytesIO(download.content))
+    assert set(archive.namelist()) == {f"own_fights/{mine}/track.jsonl.gz", f"own_fights/{mine}/source.json"}
+    assert gzip.decompress(archive.read(f"own_fights/{mine}/track.jsonl.gz")) == (folder / "tracking.jsonl").read_bytes()
+    source = json.loads(archive.read(f"own_fights/{mine}/source.json"))
+    assert source["video"] == "mine.mp4" and source["ruleset"] == "K1"

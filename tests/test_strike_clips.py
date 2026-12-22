@@ -222,3 +222,30 @@ def test_a_double_click_finds_the_fights_in_downloads_and_skips_those_already_do
     assert first[0].startswith("fight 4.avi: strike-clips-job4-sharp.zip") and "1 other video" in first[-1]
     again = clips.export_videos(videos, clips.SHARP, True, searched=True)
     assert again[0] == "fight 4.avi: already exported as strike-clips-job4-sharp.zip"
+
+
+def test_a_track_downloaded_from_the_website_pairs_only_with_its_own_video(tmp_path):
+    """2026-12-22: the PC deletes its track once the website has it; the track comes
+    back as a download whose source.json holds the video's SHA-256."""
+    import cv2
+
+    def write(path, shade):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 20.0, (200, 120))
+        for _ in range(40):
+            writer.write(np.full((120, 200, 3), shade, np.uint8))
+        writer.release()
+
+    mine, other = tmp_path / "fight 2.mp4.avi", tmp_path / "other.avi"
+    write(mine, 10)
+    write(other, 200)
+    own = tmp_path / "own_fights"
+    (own / "job2").mkdir(parents=True)
+    with gzip.open(own / "job2" / "track.jsonl.gz", "wt") as handle:
+        handle.write("\n".join(json.dumps({"source_frame": i * 2, "time_seconds": i * 0.1,
+                                           "fighter_A": {"observation": {"box": [20, 20, 60, 100]}},
+                                           "fighter_B": {"observation": {"box": [100, 20, 190, 110]}}})
+                               for i in range(1, 19)) + "\n")
+    (own / "job2" / "source.json").write_text(json.dumps({"video": "renamed on upload.mp4",
+                                                          "source_video_sha256": clips.file_sha256(mine)}))
+    assert clips.analyses_of_video(mine, tmp_path / "outputs", own) == [("fight", own / "job2" / "track.jsonl.gz")]
+    assert clips.analyses_of_video(other, tmp_path / "outputs", own) == []

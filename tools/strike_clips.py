@@ -417,11 +417,21 @@ def analyses_of_video(video: Path, outputs: Path, own_fights: Path) -> list[tupl
         found.append(("job", track))
     for source in Path(own_fights).glob("*/source.json"):
         try:
-            named = str(json.loads(source.read_text(encoding="utf-8")).get("video") or "")
+            info = json.loads(source.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if named == video.name and (source.parent / "track.jsonl.gz").is_file():
-            found.append(("fight", source.parent / "track.jsonl.gz"))
+        track = source.parent / "track.jsonl.gz"
+        recorded = str(info.get("source_video_sha256") or "")
+        if not track.is_file() or (not recorded and str(info.get("video") or "") != video.name):
+            continue
+        if recorded:
+            # A track downloaded from the website (Download track): this exact file only.
+            if not video_matches(video, _needs(track)):
+                continue
+            digest = digest or file_sha256(video)
+            if recorded != digest:
+                continue
+        found.append(("fight", track))
     fitting = [(kind, track) for kind, track in found if video_matches(video, _needs(track))]
     return sorted(fitting, key=lambda item: -_samples(item[1]))   # the longest analysis first
 
@@ -536,6 +546,17 @@ def main(argv: list[str] | None = None) -> int:
             folders = [home / "Downloads", home / "Videos", home / "Desktop"]
             print("Looking for your fight videos in " + ", ".join(str(f) for f in folders) + " ...")
             videos = videos_in(folders)
+            # Tracks downloaded from the website's strike-marks page (the PC
+            # deletes its own copy once the website has it).
+            from tools.ai_strike_key import unpack_export
+
+            for archive in (path for folder in folders if folder.is_dir()
+                            for path in folder.glob("strike-*.zip") if path.name.startswith(("strike-track-",
+                                                                                              "strike-marks-"))):
+                try:
+                    unpack_export(archive, PROJECT_ROOT / "dataset" / "public" / "own_fights")
+                except (OSError, ValueError, zipfile.BadZipFile):
+                    print(f"Could not read {archive.name}")
         lines = export_videos(videos, SHARP if args.sharp else None, args.include_track, searched=searched)
         summary = PROJECT_ROOT / "logs" / "more-fights.txt"
         summary.parent.mkdir(parents=True, exist_ok=True)
