@@ -403,15 +403,18 @@ def analyses_of_video(video: Path, outputs: Path, own_fights: Path) -> list[tupl
             job = json.loads(session.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        track = _job_track(session.parent)
         recorded = job.get("source_video_sha256")
+        if not track or (not recorded and str(job.get("original_name") or "") != video.name):
+            continue
+        # Size and length first: hashing a big download is only done for a job that could be it.
+        if not video_matches(video, _needs(track)):
+            continue
         if recorded:
             digest = digest or file_sha256(video)
-            same = recorded == digest
-        else:
-            same = str(job.get("original_name") or "") == video.name
-        track = _job_track(session.parent) if same else None
-        if track:
-            found.append(("job", track))
+            if recorded != digest:
+                continue
+        found.append(("job", track))
     for source in Path(own_fights).glob("*/source.json"):
         try:
             named = str(json.loads(source.read_text(encoding="utf-8")).get("video") or "")
@@ -419,8 +422,39 @@ def analyses_of_video(video: Path, outputs: Path, own_fights: Path) -> list[tupl
             continue
         if named == video.name and (source.parent / "track.jsonl.gz").is_file():
             found.append(("fight", source.parent / "track.jsonl.gz"))
-    fitting = [(kind, track) for kind, track in found if video_matches(video, track_needs(track))]
+    fitting = [(kind, track) for kind, track in found if video_matches(video, _needs(track))]
     return sorted(fitting, key=lambda item: -_samples(item[1]))   # the longest analysis first
+
+
+_NEEDS: dict[str, dict] = {}
+
+
+def _needs(track: Path) -> dict:
+    if str(track) not in _NEEDS:
+        _NEEDS[str(track)] = track_needs(track)
+    return _NEEDS[str(track)]
+
+
+def videos_in(folders: list[Path], max_depth: int = 3) -> list[Path]:
+    """Every video file in these folders and their subfolders."""
+    found = []
+
+    def walk(folder: Path, depth: int) -> None:
+        try:
+            entries = sorted(folder.iterdir())
+        except OSError:
+            return
+        for entry in entries:
+            if entry.is_dir():
+                if depth < max_depth and entry.name not in SKIP_DIRS and not entry.name.startswith("."):
+                    walk(entry, depth + 1)
+            elif entry.suffix.lower() in VIDEO_SUFFIXES:
+                found.append(entry)
+
+    for folder in folders:
+        if folder.is_dir():
+            walk(folder, 0)
+    return found
 
 
 def _samples(track: Path) -> int:
@@ -429,17 +463,34 @@ def _samples(track: Path) -> int:
         return sum(1 for _ in handle)
 
 
-def export_videos(videos: list[Path], layout: dict | None, include_track: bool) -> list[str]:
-    """Sheets for each dragged video from the analysis this PC made of it; one line per video."""
+def export_videos(videos: list[Path], layout: dict | None, include_track: bool, *,
+                  searched: bool = False) -> list[str]:
+    """Sheets for each video from the analysis this PC made of it; one line per video.
+
+    ``searched``: the videos were found by looking through folders, not dragged
+    on, so videos with no analysis are only counted, and fights already
+    exported (their zip is in logs) are not done again.
+    """
     from core.config import OUTPUTS
 
     own_fights = PROJECT_ROOT / "dataset" / "public" / "own_fights"
     lines = []
+    unanalysed = 0
     for video in videos:
         analyses = analyses_of_video(video, OUTPUTS, own_fights)
         if not analyses:
-            lines.append(f"{video.name}: no analysis of this video on this PC")
+            unanalysed += 1
+            if not searched:
+                lines.append(f"{video.name}: no analysis of this video on this PC")
             continue
+        kind, track = analyses[0]
+        name = (track.parent if kind == "fight" else
+                track.parent if track.parent.parent.name != ".runs" else track.parent.parent.parent).name
+        done = PROJECT_ROOT / "logs" / f"strike-clips-{name}{'-sharp' if layout is SHARP else ''}.zip"
+        if searched and done.exists():
+            lines.append(f"{video.name}: already exported as {done.name}")
+            continue
+        print(f"Exporting {video} ...")
         kind, track = analyses[0]
         if kind == "job":
             job_dir = track.parent if track.parent.parent.name != ".runs" else track.parent.parent.parent
@@ -452,6 +503,8 @@ def export_videos(videos: list[Path], layout: dict | None, include_track: bool) 
         out = PROJECT_ROOT / "logs" / f"strike-clips-{folder.name}{'-sharp' if layout is SHARP else ''}.zip"
         result = export(folder, video, out, layout=layout, include_track=include_track)
         lines.append(f"{video.name}: {out.name} ({out.stat().st_size / 1e6:.0f} MB, {result['clips']} clips)")
+    if searched:
+        lines.append(f"{unanalysed} other video(s) in the searched folders have no analysis on this PC.")
     return lines
 
 
@@ -475,10 +528,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.from_videos:
         videos = [path for path in args.inputs if path.is_file()]
-        if not videos:
-            print("Drag your fight videos onto the .bat.")
-            return 2
-        lines = export_videos(videos, SHARP if args.sharp else None, args.include_track)
+        searched = not videos
+        if searched:
+            # Owner, 2026-12-22: "The 2, 3, 4 and 5 files are in the Downloads folder.
+            # Find them" - a double-click looks there (and in Videos and Desktop).
+            home = Path.home()
+            folders = [home / "Downloads", home / "Videos", home / "Desktop"]
+            print("Looking for your fight videos in " + ", ".join(str(f) for f in folders) + " ...")
+            videos = videos_in(folders)
+        lines = export_videos(videos, SHARP if args.sharp else None, args.include_track, searched=searched)
         summary = PROJECT_ROOT / "logs" / "more-fights.txt"
         summary.parent.mkdir(parents=True, exist_ok=True)
         summary.write_text("\n".join(lines) + "\n", encoding="utf-8")
