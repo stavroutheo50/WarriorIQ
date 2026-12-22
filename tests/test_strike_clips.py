@@ -189,3 +189,36 @@ def test_only_analyses_of_the_dragged_video_itself_are_exported(tmp_path):
     found = clips.analyses_of_video(mine, outputs, own)
     assert [str(track.relative_to(outputs)) for _, track in found] == [
         str(run.relative_to(outputs) / "tracking.jsonl"), "mine1/tracking.jsonl"]
+
+
+def test_a_double_click_finds_the_fights_in_downloads_and_skips_those_already_done(tmp_path, monkeypatch):
+    """Owner, 2026-12-22: "The 2, 3, 4 and 5 files are in the downloads folder. Find them"."""
+    import cv2
+    import core.config
+
+    downloads = tmp_path / "home" / "Downloads"
+    (downloads / "4").mkdir(parents=True)
+    fight = downloads / "4" / "fight 4.avi"
+    writer = cv2.VideoWriter(str(fight), cv2.VideoWriter_fourcc(*"MJPG"), 20.0, (200, 120))
+    for index in range(40):
+        writer.write(np.full((120, 200, 3), index * 5, np.uint8))
+    writer.release()
+    (downloads / "holiday.avi").write_bytes(b"not a fight")
+    outputs = tmp_path / "outputs"
+    (outputs / "job4").mkdir(parents=True)
+    (outputs / "job4" / "tracking.jsonl").write_text("\n".join(
+        json.dumps({"source_frame": i * 2, "time_seconds": i * 0.1,
+                    "fighter_A": {"observation": {"box": [20, 20, 60, 100]}},
+                    "fighter_B": {"observation": {"box": [100, 20, 190, 110]}}}) for i in range(1, 19)) + "\n")
+    (outputs / "job4" / "analysis-session.json").write_text(
+        json.dumps({"source_video_sha256": clips.file_sha256(fight)}))
+    monkeypatch.setattr(core.config, "OUTPUTS", outputs)
+    monkeypatch.setattr(clips, "PROJECT_ROOT", tmp_path / "wiq")
+
+    videos = clips.videos_in([downloads])
+    assert sorted(v.name for v in videos) == ["fight 4.avi", "holiday.avi"]
+    first = clips.export_videos(videos, clips.SHARP, True, searched=True)
+    assert (tmp_path / "wiq" / "logs" / "strike-clips-job4-sharp.zip").exists()
+    assert first[0].startswith("fight 4.avi: strike-clips-job4-sharp.zip") and "1 other video" in first[-1]
+    again = clips.export_videos(videos, clips.SHARP, True, searched=True)
+    assert again[0] == "fight 4.avi: already exported as strike-clips-job4-sharp.zip"
