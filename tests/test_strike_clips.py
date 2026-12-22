@@ -150,3 +150,42 @@ def test_the_video_a_job_was_analysed_from_is_found_on_the_pc(tmp_path, monkeypa
     best, matches = clips.find_job_video(job)
     assert best == videos / "Fights" / "Athens HD.avi"
     assert [path for path, _ in matches] == [best]
+
+
+def test_only_analyses_of_the_dragged_video_itself_are_exported(tmp_path):
+    """Owner, 2026-12-22: the PC's outputs also hold customers' analyses. A job is
+    used only when its session holds this video's SHA-256; a marked fight folder
+    only when it names this video."""
+    import cv2
+
+    def write(path, frames=40):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 20.0, (200, 120))
+        for index in range(frames):
+            writer.write(np.full((120, 200, 3), index * 5, np.uint8))
+        writer.release()
+
+    mine = tmp_path / "fight 3.avi"
+    write(mine)
+    track = "\n".join(json.dumps({"source_frame": i * 2, "time_seconds": i * 0.1,
+                                  "fighter_A": {"observation": {"box": [20, 20, 60, 100]}},
+                                  "fighter_B": {"observation": {"box": [100, 20, 190, 110]}}})
+                      for i in range(1, 19)) + "\n"
+    outputs = tmp_path / "outputs"
+    for job, digest in (("mine1", clips.file_sha256(mine)), ("customer", "0" * 64)):
+        (outputs / job).mkdir(parents=True)
+        (outputs / job / "tracking.jsonl").write_text(track)
+        (outputs / job / "analysis-session.json").write_text(json.dumps({"source_video_sha256": digest,
+                                                                          "original_name": mine.name}))
+    run = outputs / "mine2" / ".runs" / "abc123"
+    run.mkdir(parents=True)
+    (run / "tracking.jsonl").write_text(track + track.splitlines()[0] + "\n")      # one sample longer
+    (outputs / "mine2" / "analysis-session.json").write_text(json.dumps({"original_name": mine.name}))
+    own = tmp_path / "own_fights"
+    (own / "other").mkdir(parents=True)
+    (own / "other" / "source.json").write_text(json.dumps({"video": "someone else.mp4"}))
+    with gzip.open(own / "other" / "track.jsonl.gz", "wt") as handle:
+        handle.write(track)
+
+    found = clips.analyses_of_video(mine, outputs, own)
+    assert [str(track.relative_to(outputs)) for _, track in found] == [
+        str(run.relative_to(outputs) / "tracking.jsonl"), "mine1/tracking.jsonl"]
